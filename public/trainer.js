@@ -48,6 +48,11 @@ class XiangqiTrainer extends XiangqiBoard {
     this.thinkingEnabled = true;
     this.thinkStop = null;
     this.thinkingAcknowledged = [];
+    this.bookGuideArrow = true;
+    this.demoSpeed = 1000;
+    this.demoMode = null;
+    this.demoPlaying = false;
+    this.demoTimer = null;
     this.preview = null;
     this.batchReview = null;
 
@@ -95,6 +100,8 @@ class XiangqiTrainer extends XiangqiBoard {
     $('think-time').value = String(this.ms);
     $('show-hints').checked = this.hintsVisible;
     $('critical-enabled').checked = this.thinkingEnabled;
+    if ($('book-guide-arrow')) $('book-guide-arrow').checked = this.bookGuideArrow;
+    if ($('demo-speed')) $('demo-speed').value = String(this.demoSpeed);
     this.renderSoundButton();
   }
 
@@ -122,8 +129,28 @@ class XiangqiTrainer extends XiangqiBoard {
   bind() {
     this.svgEl.addEventListener('click', e => this.clickBoard(e));
     $('btn-new').onclick = () => this.startNew(false);
+    if ($('btn-demo-book')) $('btn-demo-book').onclick = () => this.startBookDemo(true);
     $('btn-book').onclick = () => this.startNew(true);
     $('btn-course').onclick = () => this.startNew(true, true);
+    if ($('book-guide-arrow')) {
+      $('book-guide-arrow').onchange = () => {
+        this.bookGuideArrow = $('book-guide-arrow').checked;
+        this.renderAnalysis();
+        this.persist();
+      };
+    }
+    if ($('btn-demo-toggle')) $('btn-demo-toggle').onclick = () => this.toggleDemoPlay();
+    if ($('btn-demo-restart')) $('btn-demo-restart').onclick = () => this.restartDemo();
+    if ($('btn-demo-practice')) $('btn-demo-practice').onclick = () => this.switchDemoToPractice();
+    if ($('demo-speed')) {
+      $('demo-speed').onchange = () => {
+        this.demoSpeed = Number($('demo-speed').value) || 1000;
+        if (this.demoPlaying) { clearTimeout(this.demoTimer); this.scheduleDemoTick(); }
+        this.renderDemoBanner();
+        this.persist();
+      };
+    }
+    if ($('btn-replay-auto')) $('btn-replay-auto').onclick = () => this.toggleHistoryReplay();
     $('btn-undo').onclick = () => this.undoRound();
     $('btn-retry').onclick = () => this.retryLastHuman();
     $('btn-flip').onclick = () => { this.flipped = !this.flipped; this.drawBoard(); this.renderBoard(); this.renderAnalysis(); this.persist(); };
@@ -266,6 +293,7 @@ class XiangqiTrainer extends XiangqiBoard {
       if (state) { this.courseDepartureSeen = false; this.truncate(state.matched); }
     };
     $('btn-course-finish').onclick = () => {
+      this.stopDemo(false);
       this.courseId = null;
       this.courseFinished = false;
       this.thinkStop = null;
@@ -282,6 +310,7 @@ class XiangqiTrainer extends XiangqiBoard {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) ||
           $('import-dialog')?.open || $('mistake-dialog')?.open || $('drill-dialog')?.open) return;
       if (e.key === 'Escape' && this.preview) { e.preventDefault(); this.exitPreview(); return; }
+      if (e.key === ' ' && this.demoMode) { e.preventDefault(); this.toggleDemoPlay(); return; }
       if (this.preview) {
         if (e.key === 'ArrowLeft') { e.preventDefault(); this.stepPreview(-1); }
         if (e.key === 'ArrowRight') { e.preventDefault(); this.stepPreview(1); }
@@ -292,9 +321,10 @@ class XiangqiTrainer extends XiangqiBoard {
     });
   }
 
-  startNew(useBook, guided = false) {
-    if ((this.history.length || this.practiceReturn) &&
+  startNew(useBook, guided = false, skipConfirm = false) {
+    if (!skipConfirm && (this.history.length || this.practiceReturn) &&
         !window.confirm('开始新局会替换当前练习和暂存的原局。需要保留时，请先导出本局棋谱。继续吗？')) return;
+    this.stopDemo(false);
     this.stopBatchReview(false);
     this.exitPreview(false);
     this.cancelAnalysis();
@@ -309,9 +339,10 @@ class XiangqiTrainer extends XiangqiBoard {
     this.referenceIndex = null;
 
     if (useBook) {
-      this.book = this.books.find(b => b.id === $('book-select').value);
+      const selected = this.books.find(b => b.id === $('book-select')?.value);
+      if (selected) this.book = selected;
       this.mode = 'book';
-      $('mode').value = 'book';
+      if ($('mode')) $('mode').value = 'book';
     }
     this.courseId = guided && OPENING_COURSES.some(c => c.id === this.book.id) ? this.book.id : null;
     this.courseFinished = false;
@@ -348,6 +379,18 @@ class XiangqiTrainer extends XiangqiBoard {
   }
 
   bookMessage() {
+    if (this.demoMode === 'book') {
+      return this.demoPlaying
+        ? `自动演示打谱中 · ${this.book.title} · 第 ${this.cursor} / ${this.history.length} 手（每 ${(this.demoSpeed / 1000).toFixed(this.demoSpeed % 1000 === 0 ? 0 : 1)} 秒走一步）`
+        : this.cursor >= this.history.length
+          ? `自动演示已完成 · ${this.book.title}。点“我来动手练”即可亲自上手演练。`
+          : `演示已暂停 · ${this.book.title} · 第 ${this.cursor} / ${this.history.length} 手。可查看皮卡鱼评分或继续播放。`;
+    }
+    if (this.demoMode === 'replay') {
+      return this.demoPlaying
+        ? `正在自动回放本局 · 第 ${this.cursor} / ${this.history.length} 手`
+        : `自动回放已暂停 · 第 ${this.cursor} / ${this.history.length} 手`;
+    }
     if (this.activeDrillId) {
       const drill = this.currentDrill();
       return drill ? `杀法专项 · ${drill.title}（${drill.movesToMate} 步杀）` : '杀法专项训练中';
@@ -368,6 +411,11 @@ class XiangqiTrainer extends XiangqiBoard {
 
   clickBoard(e) {
     if (this.preview) { this.toast('当前处于变化推演模式，点“退出推演”返回实战。'); return; }
+    if (this.demoMode) {
+      if (this.demoPlaying) this.toggleDemoPlay();
+      this.toast('当前处于自动演示模式，点“我来动手练”即可亲自走棋。');
+      return;
+    }
     if (this.batchReview) { this.toast('正在全盘复盘，请稍候或先取消复盘。'); return; }
     if (this.gameOver || this.thinkStop || this.cursor !== this.history.length) return;
     if (this.activeDrillId && (this.drillStatus === 'solved' || this.turn !== 'w')) return;
@@ -457,6 +505,7 @@ class XiangqiTrainer extends XiangqiBoard {
 
   review(index) {
     if (index < 0 || index > this.history.length) return;
+    this.stopDemo(Boolean(this.demoMode));
     this.stopBatchReview(false);
     this.exitPreview(false);
     this.thinkStop = null;
@@ -486,6 +535,7 @@ class XiangqiTrainer extends XiangqiBoard {
   }
 
   truncate(index) {
+    this.stopDemo(false);
     this.stopBatchReview(false);
     this.exitPreview(false);
     this.thinkStop = null;
@@ -537,7 +587,7 @@ class XiangqiTrainer extends XiangqiBoard {
   }
 
   requestAnalysis() {
-    if (!this.engineReady || this.ws?.readyState !== WebSocket.OPEN || this.gameOver || this.batchReview || this.activeDrillId) return;
+    if (!this.engineReady || this.ws?.readyState !== WebSocket.OPEN || this.gameOver || this.batchReview || this.activeDrillId || this.demoPlaying) return;
     const id = ++this.requestId;
     $('eval-depth').textContent = '正在计算当前局面…';
     $('engine-status').textContent = '● 皮卡鱼计算中';
@@ -614,8 +664,193 @@ class XiangqiTrainer extends XiangqiBoard {
     }, 320);
   }
 
+  // ===== Book Auto-Demo & Game Auto-Replay =====
+  startBookDemo(confirmReplace = true) {
+    if (confirmReplace && !this.demoMode && (this.history.length || this.practiceReturn) &&
+        !window.confirm('开始自动演示会替换当前练习和暂存的原局。需要保留时，请先导出本局棋谱。继续吗？')) return;
+    const selectedId = $('book-select')?.value;
+    if (selectedId) {
+      const found = this.books.find(b => b.id === selectedId);
+      if (found) this.book = found;
+    }
+    this.stopDemo(false);
+    this.stopBatchReview(false);
+    this.exitPreview(false);
+    this.cancelAnalysis();
+
+    this.practiceReturn = null;
+    this.activeMistakeId = null;
+    this.mistakeFeedback = null;
+    this.activeDrillId = null;
+    this.drillStatus = null;
+    this.referenceIndex = null;
+    this.mode = 'book';
+    if ($('mode')) $('mode').value = 'book';
+    this.courseId = OPENING_COURSES.some(c => c.id === this.book.id) ? this.book.id : null;
+    this.courseFinished = false;
+    this.courseDepartureSeen = false;
+    this.thinkStop = null;
+    this.thinkingAcknowledged = [];
+    this.lessonRevealKey = null;
+
+    this.rootFen = this.book.fen;
+    const g = new XiangqiRules(this.rootFen);
+    this.history = this.book.moves.map(uci => ({ ...g.play(uci), source: 'book' }));
+    this.cursor = 0;
+    this.evaluations = [];
+    this.currentEval = null;
+    this.lastData = null;
+    this.paused = true;
+    this.parseFEN(this.rootFen);
+
+    this.demoMode = 'book';
+    this.demoPlaying = true;
+    this.render();
+    this.persist();
+    this.scheduleDemoTick();
+  }
+
+  toggleHistoryReplay() {
+    if (!this.history.length) { this.toast('当前棋谱为空，暂无可回放着法。'); return; }
+    if (this.demoMode === 'replay' && this.demoPlaying) {
+      this.toggleDemoPlay();
+      return;
+    }
+    this.stopBatchReview(false);
+    this.exitPreview(false);
+    this.cancelAnalysis();
+    this.thinkStop = null;
+    this.paused = true;
+    if (this.cursor >= this.history.length) this.setPosition(0);
+    this.demoMode = 'replay';
+    this.demoPlaying = true;
+    this.render();
+    this.scheduleDemoTick();
+  }
+
+  scheduleDemoTick() {
+    clearTimeout(this.demoTimer);
+    if (!this.demoPlaying || !this.demoMode) return;
+    if (this.cursor >= this.history.length) {
+      this.demoPlaying = false;
+      this.render();
+      if (!this.gameOver && !this.activeDrillId) this.requestAnalysis();
+      return;
+    }
+    this.demoTimer = setTimeout(() => this.advanceDemo(), this.demoSpeed);
+  }
+
+  advanceDemo() {
+    if (!this.demoPlaying || !this.demoMode) return;
+    if (this.cursor >= this.history.length) {
+      this.demoPlaying = false;
+      this.render();
+      if (!this.gameOver && !this.activeDrillId) this.requestAnalysis();
+      return;
+    }
+    const nextMove = this.history[this.cursor];
+    this.setPosition(this.cursor + 1);
+    const checked = this.isKingExposed(this.turn === 'w' ? 'K' : 'k');
+    this.playSound(checked ? 'check' : nextMove?.captured ? 'capture' : 'move');
+    if (this.cursor >= this.history.length) {
+      this.demoPlaying = false;
+      this.playSound('success');
+      this.render();
+      if (!this.gameOver && !this.activeDrillId) this.requestAnalysis();
+      return;
+    }
+    this.render();
+    this.scheduleDemoTick();
+  }
+
+  toggleDemoPlay() {
+    if (!this.demoMode) return;
+    if (this.demoPlaying) {
+      clearTimeout(this.demoTimer);
+      this.demoPlaying = false;
+      this.render();
+      if (!this.gameOver && !this.activeDrillId) this.requestAnalysis();
+    } else {
+      if (this.cursor >= this.history.length) this.setPosition(0);
+      this.cancelAnalysis();
+      this.paused = true;
+      this.demoPlaying = true;
+      this.render();
+      this.scheduleDemoTick();
+    }
+  }
+
+  restartDemo() {
+    if (!this.demoMode) return;
+    clearTimeout(this.demoTimer);
+    this.cancelAnalysis();
+    this.setPosition(0);
+    this.paused = true;
+    this.demoPlaying = true;
+    this.render();
+    this.scheduleDemoTick();
+  }
+
+  switchDemoToPractice() {
+    const isCourse = OPENING_COURSES.some(c => c.id === this.book.id);
+    if ($('book-select')) $('book-select').value = this.book.id;
+    this.stopDemo(false);
+    this.startNew(true, isCourse, true);
+    this.toast(isCourse ? '已切换为带讲解动手跟练，金色箭头会提示原谱走法。' : '已切换为动手跟谱练习，金色箭头会提示原谱走法。');
+  }
+
+  stopDemo(keepMode = false) {
+    clearTimeout(this.demoTimer);
+    this.demoTimer = null;
+    this.demoPlaying = false;
+    if (!keepMode) this.demoMode = null;
+  }
+
+  renderDemoBanner() {
+    const banner = $('demo-banner');
+    const replayBtn = $('btn-replay-auto');
+    if (replayBtn) {
+      replayBtn.textContent = this.demoMode === 'replay' && this.demoPlaying ? '⏸ 暂停回放' : '▶ 自动回放';
+      replayBtn.disabled = !this.history.length || Boolean(this.activeDrillId) || Boolean(this.batchReview);
+    }
+    if (!banner) return;
+    banner.hidden = !this.demoMode;
+    if (!this.demoMode) return;
+
+    const total = this.history.length;
+    const step = this.cursor;
+    const statusText = this.demoPlaying ? '自动演示中' : step >= total ? '演示已完成' : '演示已暂停';
+    const title = this.demoMode === 'book' ? this.book.title : '本局自动回放';
+    $('demo-label').textContent = `${statusText} · ${title}（第 ${step} / ${total} 手）`;
+
+    let note = `每隔 ${(this.demoSpeed / 1000).toFixed(this.demoSpeed % 1000 === 0 ? 0 : 1)} 秒自动走出红黑双方下一步（按空格可暂停/继续）。`;
+    if (step > 0) {
+      const m = this.history[step - 1];
+      const who = isRed(m.piece) ? '红方' : '黑方';
+      const course = this.demoMode === 'book' ? OPENING_COURSES.find(c => c.id === this.book.id) : null;
+      const lessonStep = course?.steps?.[step - 1];
+      if (lessonStep) {
+        note = `${who} ${m.name}（${lessonStep.title}）：${lessonStep.why}`;
+      } else {
+        try {
+          const fact = moveFacts(m.fen, m.uci)[0] || '';
+          note = `${who} ${m.name}：${fact}`;
+        } catch {
+          note = `${who} ${m.name}`;
+        }
+      }
+    } else if (this.demoMode === 'book') {
+      note = `准备从第 1 手开始自动演示（共 ${total} 手），右侧同步显示每一步的走棋意图。`;
+    }
+    $('demo-step-note').textContent = note;
+    $('btn-demo-toggle').textContent = this.demoPlaying ? '⏸ 暂停' : step >= total ? '▶ 再演一遍' : '▶ 继续演示';
+    if ($('demo-speed')) $('demo-speed').value = String(this.demoSpeed);
+    if ($('btn-demo-practice')) $('btn-demo-practice').hidden = this.demoMode !== 'book';
+  }
+
   // ===== Batch Post-Game Review =====
   toggleBatchReview() {
+    this.stopDemo(false);
     if (this.batchReview) {
       this.stopBatchReview(true);
       this.toast('已取消全盘复盘。');
@@ -716,6 +951,7 @@ class XiangqiTrainer extends XiangqiBoard {
   // ===== Interactive Variation Preview =====
   startPreview(baseFen, moves, label = '推荐变化') {
     if (!baseFen || !Array.isArray(moves) || !moves.length) return;
+    this.stopDemo(Boolean(this.demoMode));
     this.preview = { baseFen, moves: moves.slice(0, 8), step: 1, label };
     this.render();
   }
@@ -792,6 +1028,7 @@ class XiangqiTrainer extends XiangqiBoard {
     if (typeof TACTICAL_DRILLS === 'undefined') return;
     const drill = TACTICAL_DRILLS.find(d => d.id === drillId);
     if (!drill) return;
+    this.stopDemo(false);
     this.stopBatchReview(false);
     this.exitPreview(false);
     this.cancelAnalysis();
@@ -1005,14 +1242,14 @@ class XiangqiTrainer extends XiangqiBoard {
     $('position-label').textContent = this.activeDrillId
       ? (this.drillStatus === 'solved' ? '杀法通关！' : (this.currentDrill()?.title || '杀法训练'))
       : (outcome || (this.cursor !== this.history.length ? '回看这一刻的选择' : this.cursor ? `第 ${Math.floor(this.cursor / 2) + 1} 回合 · ${this.turn === 'w' ? '红' : '黑'}方行棋` : '从第一步，开始积累'));
-    $('session-label').textContent = this.activeDrillId ? '杀法专项' : this.courseId ? '讲解课程' : this.mode === 'book' ? '棋谱陪练' : this.mode === 'free' ? '自由分析' : '引擎陪练';
+    $('session-label').textContent = this.demoMode === 'book' ? '自动打谱' : this.demoMode === 'replay' ? '自动回放' : this.activeDrillId ? '杀法专项' : this.courseId ? '讲解课程' : this.mode === 'book' ? '棋谱陪练' : this.mode === 'free' ? '自由分析' : '引擎陪练';
     const checking = !this.gameOver && this.isKingExposed(this.turn === 'w' ? 'K' : 'k');
-    $('turn-text').textContent = this.preview ? '变化推演中' : this.gameOver ? '已结束' : this.thinkStop ? '思考停点' : this.paused ? '复盘 / 已暂停' : `${this.turn === 'w' ? '红' : '黑'}方${checking ? '被将军' : '走棋'}`;
+    $('turn-text').textContent = this.demoPlaying ? '自动演示中' : this.preview ? '变化推演中' : this.gameOver ? '已结束' : this.thinkStop ? '思考停点' : this.paused ? '复盘 / 已暂停' : `${this.turn === 'w' ? '红' : '黑'}方${checking ? '被将军' : '走棋'}`;
     $('btn-pause').textContent = this.paused ? '继续陪练' : '暂停陪练';
-    $('btn-pause').disabled = this.gameOver || Boolean(this.thinkStop) || Boolean(this.activeDrillId) || this.cursor !== this.history.length || this.courseState()?.status === 'complete';
-    $('btn-undo').disabled = this.cursor === 0 && !this.activeDrillId;
-    $('btn-retry').disabled = !this.activeDrillId && !this.history.slice(0, this.cursor).some(m => m.source === 'human');
-    $('btn-continue').hidden = this.cursor === this.history.length || Boolean(this.activeDrillId);
+    $('btn-pause').disabled = this.gameOver || Boolean(this.thinkStop) || Boolean(this.activeDrillId) || Boolean(this.demoMode) || this.cursor !== this.history.length || this.courseState()?.status === 'complete';
+    $('btn-undo').disabled = (this.cursor === 0 && !this.activeDrillId) || Boolean(this.demoMode);
+    $('btn-retry').disabled = (!this.activeDrillId && !this.history.slice(0, this.cursor).some(m => m.source === 'human')) || Boolean(this.demoMode);
+    $('btn-continue').hidden = this.cursor === this.history.length || Boolean(this.activeDrillId) || Boolean(this.demoMode);
     $('book-status').textContent = this.bookMessage();
 
     $('practice-banner').hidden = !this.practiceReturn;
@@ -1025,6 +1262,7 @@ class XiangqiTrainer extends XiangqiBoard {
         ? '错题重练 · 先独立尝试，系统会自动判定是否过关'
         : '';
 
+    this.renderDemoBanner();
     this.renderPreviewBanner();
     this.renderBoard();
     this.renderEvaluation();
@@ -1084,6 +1322,19 @@ class XiangqiTrainer extends XiangqiBoard {
     const el = $('analysis-lines');
     el.replaceChildren();
     if (!this.preview) this.arrowGroup.replaceChildren();
+    const bookGuideMove = !this.demoMode && !this.preview && !this.thinkStop && !this.gameOver &&
+      this.mode === 'book' && this.bookGuideArrow && this.turn === this.humanSide
+      ? this.bookMove()
+      : null;
+    if (bookGuideMove) this.drawArrow(bookGuideMove, true, 'preview');
+
+    if (this.demoPlaying) {
+      const p = document.createElement('p');
+      p.className = 'subtle';
+      p.textContent = '自动演示期间暂停引擎候选取样；随时按“暂停”即可查看当前局面的皮卡鱼分析。';
+      el.appendChild(p);
+      return;
+    }
     if (this.activeDrillId) {
       const p = document.createElement('p');
       p.className = 'subtle';
@@ -1370,21 +1621,11 @@ class XiangqiTrainer extends XiangqiBoard {
       this.lessonRevealKey = null;
       this.books = this.books.filter(b => b.id !== 'custom');
       this.books.push(this.book);
-      this.mode = 'book';
-      this.rootFen = parsed.fen;
-      this.history = [];
-      this.cursor = 0;
-      this.evaluations = [];
-      this.currentEval = null;
-      this.lastData = null;
-      this.paused = false;
-      this.parseFEN(parsed.fen);
       this.populateBooks();
-      this.render();
-      this.requestAnalysis();
-      this.persist();
+      $('book-select').value = 'custom';
       $('import-dialog').close();
-      this.toast(parsed.hasVariations ? '已导入主线；变着未导入。' : '棋谱已导入，开始跟谱练习。');
+      this.startBookDemo(false);
+      this.toast(parsed.hasVariations ? '已导入主线并开始自动演示（变着未导入）。' : '棋谱已导入，开始 1 秒/步自动演示；可随时暂停或切为动手跟练。');
     } catch (error) {
       $('import-error').textContent = error.message;
     }
@@ -1422,6 +1663,7 @@ class XiangqiTrainer extends XiangqiBoard {
   }
 
   syncCourseCompletion() {
+    if (this.demoMode) return;
     const state = this.courseState();
     if (state?.status !== 'complete') return;
     this.paused = true;
@@ -1490,13 +1732,24 @@ class XiangqiTrainer extends XiangqiBoard {
     $('course-title').textContent = course.title;
     $('course-progress').textContent = `${Math.min(this.cursor, course.moves.length)} / ${course.moves.length} 手`;
     $('course-goal').textContent = this.humanSide === 'w' ? `你执红：${course.redGoal}` : `你执黑：${course.blackGoal}`;
-    $('course-next').textContent = status === 'complete' ? '本课已完成' : status === 'deviated' ? '已经变招，先重新判断双方威胁' : `本步目标：${state.next.title}`;
+    $('course-next').textContent = status === 'complete'
+      ? '本课演示已完成'
+      : status === 'deviated'
+        ? '已经变招，先重新判断双方威胁'
+        : this.demoMode === 'book' && this.cursor > 0 && state.previous
+          ? `第 ${this.cursor} 手 · ${this.history[this.cursor - 1].name}：${state.previous.title}`
+          : `本步目标：${state.next.title}`;
     const recent = status === 'deviated' ? [] : course.steps.slice(Math.max(0, this.cursor - 2), Math.min(this.cursor, course.steps.length));
     $('course-why').textContent = status === 'complete' ? course.summary : status === 'deviated' ? '变招也可能是好棋。引擎会接手应招；你可以研究新局面，也可以退回课程主线。' : recent.length ? recent.map((note, i) => `${(this.cursor - recent.length + i) % 2 === 0 ? '红方' : '黑方'}：${note.why}`).join('\n') : '每走一步，先检查对方威胁，再完成出子目标。下方讲解会随双方落子更新。';
     $('course-caution').textContent = status === 'following' ? (state.previous?.avoid || '先理解目的，再逐步熟悉走法；对方不必照着这条示例主线应招。') : status === 'deviated' ? '可以继续研究变招，或返回偏离前的课程位置。返回会舍弃后续着法，需要保留时先导出。' : '完成演练不代表已经掌握全部变化；再换一方练习，或从这里继续实战。';
-    $('btn-course-demo').hidden = status !== 'following';
-    $('btn-course-rewind').hidden = status !== 'deviated';
+    $('btn-course-demo').hidden = status !== 'following' || Boolean(this.demoMode);
+    $('btn-course-rewind').hidden = status !== 'deviated' || Boolean(this.demoMode);
     $('btn-course-finish').hidden = status !== 'complete';
+    if (this.demoMode === 'book' && status === 'complete') {
+      $('btn-course-finish').textContent = '从最终局面和 AI 实战';
+    } else {
+      $('btn-course-finish').textContent = '从这里继续实战';
+    }
     const reveal = status === 'following' && this.lessonRevealKey === this.decisionKey();
     $('course-demo').hidden = !reveal;
     $('btn-course-demo').textContent = reveal ? '收起本步示范' : '看本步示范';
@@ -1653,6 +1906,7 @@ class XiangqiTrainer extends XiangqiBoard {
     const saved = this.practiceReturn || this.sessionData();
     const evaluations = [];
     evaluations[entry.moves.length] = entry.before;
+    this.stopDemo(false);
     this.stopBatchReview(false);
     this.exitPreview(false);
     this.cancelAnalysis();
@@ -1690,6 +1944,7 @@ class XiangqiTrainer extends XiangqiBoard {
   returnToSession() {
     if (!this.practiceReturn) return;
     try {
+      this.stopDemo(false);
       this.stopBatchReview(false);
       this.exitPreview(false);
       this.cancelAnalysis();
@@ -1811,6 +2066,8 @@ class XiangqiTrainer extends XiangqiBoard {
       flipped: this.flipped,
       hintsVisible: this.hintsVisible,
       soundEnabled: this.soundEnabled,
+      bookGuideArrow: this.bookGuideArrow,
+      demoSpeed: this.demoSpeed,
       courseId: this.courseId,
       courseFinished: this.courseFinished,
       courseDepartureSeen: this.courseDepartureSeen,
@@ -1884,6 +2141,8 @@ class XiangqiTrainer extends XiangqiBoard {
     this.flipped = Boolean(data.flipped);
     this.hintsVisible = Boolean(data.hintsVisible);
     this.soundEnabled = data.soundEnabled !== false;
+    this.bookGuideArrow = data.bookGuideArrow !== false;
+    this.demoSpeed = [600, 1000, 2000, 3000].includes(data.demoSpeed) ? data.demoSpeed : 1000;
     this.courseId = this.mode === 'book' && OPENING_COURSES.some(c => c.id === data.courseId && c.id === this.book.id && positionKey(c.fen) === positionKey(data.rootFen)) ? data.courseId : null;
     this.courseFinished = Boolean(data.courseFinished);
     this.courseDepartureSeen = Boolean(data.courseDepartureSeen);

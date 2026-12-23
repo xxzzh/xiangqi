@@ -85,15 +85,19 @@
       </section>
 
       <section class="panel">
-        <div class="eyebrow">03 / 新手开局课</div>
-        <h2>先懂目的，再熟悉走法</h2>
-        <label for="book-select">课程 / 棋谱</label>
+        <div class="eyebrow">03 / 棋谱打谱与开局课</div>
+        <h2>先看自动演示，再动手跟练</h2>
+        <label for="book-select">选择课程 / 棋谱</label>
         <select id="book-select"></select>
         <p id="book-description" class="subtle"></p>
-        <button id="btn-course" class="button primary full">开始讲解课程</button>
-        <button id="btn-book" class="button full secondary-action">仅跟谱练习</button>
-        <button id="btn-import" class="text-button">＋ 导入自己的棋谱</button>
-        <p class="micro">三节入门课，每节 6 回合。示例主线用于理解出子与配合，不是唯一最佳变化。</p>
+        <button id="btn-demo-book" class="button primary full">▶ 自动演示打谱（1秒/步）</button>
+        <button id="btn-course" class="button full secondary-action">✍ 带讲解动手跟练</button>
+        <button id="btn-book" class="button full secondary-action">仅跟谱练习（无讲解）</button>
+        <label class="switch-label guide-setting">
+          <input id="book-guide-arrow" type="checkbox" checked> 动手跟谱时显示原谱箭头提示
+        </label>
+        <button id="btn-import" class="text-button">＋ 导入自己的棋谱（支持自动演示）</button>
+        <p class="micro">推荐顺序：先点“自动演示打谱”看一遍双方怎么走、为什么走，看懂后再点“动手跟练”。</p>
       </section>
 
       <div class="learning-note">
@@ -108,6 +112,24 @@
         <div class="banner-actions">
           <button id="btn-next-mistake" class="text-button" hidden>下一道错题 ↗</button>
           <button id="btn-return-session" class="text-button">回到原局 ↗</button>
+        </div>
+      </div>
+
+      <div id="demo-banner" class="demo-banner" hidden>
+        <div class="demo-banner-main">
+          <strong id="demo-label">正在自动演示打谱</strong>
+          <span id="demo-step-note" class="micro">每 1 秒自动走出红黑双方下一步（按空格可暂停/继续）</span>
+        </div>
+        <div class="demo-controls">
+          <button id="btn-demo-toggle" class="button primary small-btn" type="button">⏸ 暂停</button>
+          <select id="demo-speed" class="speed-select" aria-label="演示速度">
+            <option value="600">较快 · 0.6秒</option>
+            <option value="1000" selected>标准 · 1秒</option>
+            <option value="2000">慢速 · 2秒</option>
+            <option value="3000">精读 · 3秒</option>
+          </select>
+          <button id="btn-demo-restart" class="button small-btn" type="button">↺ 重播</button>
+          <button id="btn-demo-practice" class="button small-btn" type="button">✍ 我来动手练</button>
         </div>
       </div>
 
@@ -246,6 +268,7 @@
         <div class="section-title">
           <h2>本局棋谱</h2>
           <div class="inline-actions">
+            <button id="btn-replay-auto" class="text-button" title="每隔 1 秒自动依次回放本局已走着法">▶ 自动回放</button>
             <button id="btn-batch-review" class="text-button" title="快速分析整局每一步，生成准确度报告并收录失误">全盘复盘</button>
             <button id="btn-export" class="text-button">导出</button>
           </div>

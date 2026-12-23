@@ -181,6 +181,30 @@ select {
 }
 .practice-banner { border: 1px solid #ccd9bf; background: #e7eddf; color: #405536; }
 .preview-banner { border: 1px solid #dfcca5; background: #faf1de; color: #755823; }
+.demo-banner {
+  border: 1px solid #bfd3c9;
+  background: #eaf3ee;
+  color: #25483c;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.demo-banner-main { display: flex; flex-direction: column; gap: 2px; }
+.demo-banner-main strong { font-size: 12px; }
+.demo-banner-main .micro { margin: 0; color: #4a6b5f; }
+.demo-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.small-btn { padding: 5px 10px; font-size: 11px; }
+.speed-select {
+  width: auto !important;
+  margin: 0 !important;
+  padding: 5px 8px !important;
+  font-size: 11px !important;
+  background: #fff !important;
+}
+.guide-setting { margin: 10px 0 4px; font-size: 11px; color: var(--ink); }
 .banner-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .practice-banner .text-button,
 .preview-banner .text-button { white-space: nowrap; padding: 0; font-size: 11px; }

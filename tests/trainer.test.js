@@ -2,9 +2,9 @@ const {test}=require('node:test');const assert=require('node:assert/strict');con
 const study=require('../public/study');
 const lessons=require('../public/lessons'),drills=require('../public/drills'),critical=require('../public/critical');
 const testHints={checked:false};
-const ctx={...rules,...study,...lessons,...drills,...critical,XiangqiBoard:class extends rules.XiangqiRules{},window:{addEventListener(){}},localStorage:{setItem(){},getItem(){return null;}},document:{getElementById(id){if(id==='mistake-dialog'||id==='drill-dialog')return {close(){},open:false};if(id==='show-hints')return testHints;throw new Error('Unexpected DOM access: '+id);}},clearTimeout,setTimeout,WebSocket:{OPEN:1}};
+const ctx={...rules,...study,...lessons,...drills,...critical,XiangqiBoard:class extends rules.XiangqiRules{},window:{addEventListener(){}},localStorage:{setItem(){},getItem(){return null;}},document:{getElementById(id){if(id==='mistake-dialog'||id==='drill-dialog')return {close(){},open:false};if(id==='show-hints')return testHints;if(id==='book-select'||id==='mode')return {value:''};throw new Error('Unexpected DOM access: '+id);}},clearTimeout,setTimeout,WebSocket:{OPEN:1}};
 vm.createContext(ctx);vm.runInContext(fs.readFileSync(require.resolve('../public/trainer.js'),'utf8')+'\nglobalThis.Trainer=XiangqiTrainer;globalThis.books=TRAINING_BOOKS;',ctx);
-function game(){const g=Object.create(ctx.Trainer.prototype);g.parseFEN(rules.START_FEN);Object.assign(g,{rootFen:rules.START_FEN,history:[],cursor:0,evaluations:[],mode:'book',aiStrength:'casual',handicap:'none',humanSide:'w',ms:1500,soundEnabled:false,book:ctx.books[0],books:[...ctx.books],mistakes:[],practiceReturn:null,activeMistakeId:null,mistakeFeedback:null,mistakeScoredPly:null,activeDrillId:null,drillStatus:null,drillMessage:'',drillHintShown:false,drillProgress:{},preview:null,batchReview:null,requestId:0,courseId:null,courseFinished:false,courseProgress:{},thinkingEnabled:false,thinkStop:null,thinkingAcknowledged:[],render(){},requestAnalysis(){},persist(){},populateBooks(){},drawBoard(){},clearSelection(){},describeBook(){},saveMistakes(){},saveDrillProgress(){},scheduleServerSync(){},renderMistakeSummary(){},playSound(){},toast(text){throw new Error(text);}});return g;}
+function game(){const g=Object.create(ctx.Trainer.prototype);g.parseFEN(rules.START_FEN);Object.assign(g,{rootFen:rules.START_FEN,history:[],cursor:0,evaluations:[],mode:'book',aiStrength:'casual',handicap:'none',humanSide:'w',ms:1500,soundEnabled:false,bookGuideArrow:true,demoSpeed:1000,demoMode:null,demoPlaying:false,demoTimer:null,book:ctx.books[0],books:[...ctx.books],mistakes:[],practiceReturn:null,activeMistakeId:null,mistakeFeedback:null,mistakeScoredPly:null,activeDrillId:null,drillStatus:null,drillMessage:'',drillHintShown:false,drillProgress:{},preview:null,batchReview:null,requestId:0,courseId:null,courseFinished:false,courseProgress:{},thinkingEnabled:false,thinkStop:null,thinkingAcknowledged:[],render(){},requestAnalysis(){},persist(){},populateBooks(){},drawBoard(){},clearSelection(){},describeBook(){},saveMistakes(){},saveDrillProgress(){},scheduleServerSync(){},renderMistakeSummary(){},playSound(){},toast(text){throw new Error(text);}});return g;}
 test('book follows the exact line and engine takes over after deviation',()=>{
   const g=game();assert.equal(g.bookMove(),'h2e2');g.commit('h2e2','human');assert.equal(g.bookMove(),'h9g7');g.commit('h9g7','book');g.commit('c3c4','human');assert.equal(g.bookMove(),null);assert.match(g.bookMessage(),/偏离/);
 });
@@ -84,4 +84,29 @@ test('variation preview steps without mutating game history',()=>{
   assert.equal(g.preview.step,1);g.stepPreview(1);assert.equal(g.preview.step,2);
   g.stepPreview(-5);assert.equal(g.preview.step,0);g.exitPreview();
   assert.equal(g.preview,null);assert.equal(g.history.length,1);
+});
+test('book auto-demo preloads mainline, steps both sides automatically and switches cleanly to practice',()=>{
+  const g=game();g.toast=()=>{};
+  g.startBookDemo(false);
+  assert.equal(g.demoMode,'book');assert.equal(g.demoPlaying,true);assert.equal(g.cursor,0);assert.equal(g.history.length,12);
+  g.advanceDemo();assert.equal(g.cursor,1);assert.equal(g.turn,'b');
+  g.advanceDemo();assert.equal(g.cursor,2);assert.equal(g.turn,'w');
+  g.toggleDemoPlay();assert.equal(g.demoPlaying,false);
+  g.restartDemo();assert.equal(g.cursor,0);assert.equal(g.demoPlaying,true);
+  for(let i=0;i<12;i++)g.advanceDemo();
+  assert.equal(g.cursor,12);assert.equal(g.demoPlaying,false);assert.equal(g.courseProgress.cannon,undefined);
+  g.switchDemoToPractice();
+  assert.equal(g.demoMode,null);assert.equal(g.cursor,0);assert.equal(g.history.length,0);assert.equal(g.courseId,'cannon');
+  g.stopDemo(false);
+});
+test('history auto-replay steps through recorded game and preserves speed preferences',()=>{
+  const g=game();g.demoSpeed=2000;g.bookGuideArrow=false;
+  g.commit('h2e2','human');g.commit('h9g7','book');
+  g.toggleHistoryReplay();
+  assert.equal(g.demoMode,'replay');assert.equal(g.demoPlaying,true);assert.equal(g.cursor,0);
+  g.advanceDemo();assert.equal(g.cursor,1);
+  g.advanceDemo();assert.equal(g.cursor,2);assert.equal(g.demoPlaying,false);
+  const restored=game();restored.applySession(JSON.parse(JSON.stringify(g.sessionData())));
+  assert.equal(restored.demoSpeed,2000);assert.equal(restored.bookGuideArrow,false);
+  g.stopDemo(false);
 });
