@@ -4,7 +4,7 @@ const lessons=require('../public/lessons'),drills=require('../public/drills'),cr
 const testHints={checked:false};
 const ctx={...rules,...study,...lessons,...drills,...critical,XiangqiBoard:class extends rules.XiangqiRules{},window:{addEventListener(){}},localStorage:{setItem(){},getItem(){return null;}},document:{getElementById(id){if(id==='mistake-dialog'||id==='drill-dialog')return {close(){},open:false};if(id==='show-hints')return testHints;if(id==='book-select'||id==='mode')return {value:''};throw new Error('Unexpected DOM access: '+id);}},clearTimeout,setTimeout,WebSocket:{OPEN:1}};
 vm.createContext(ctx);vm.runInContext(fs.readFileSync(require.resolve('../public/trainer.js'),'utf8')+'\nglobalThis.Trainer=XiangqiTrainer;globalThis.books=TRAINING_BOOKS;',ctx);
-function game(){const g=Object.create(ctx.Trainer.prototype);g.parseFEN(rules.START_FEN);Object.assign(g,{rootFen:rules.START_FEN,history:[],cursor:0,evaluations:[],mode:'book',aiStrength:'casual',handicap:'none',humanSide:'w',ms:1500,soundEnabled:false,bookGuideArrow:true,demoSpeed:1000,demoMode:null,demoPlaying:false,demoTimer:null,book:ctx.books[0],books:[...ctx.books],mistakes:[],practiceReturn:null,activeMistakeId:null,mistakeFeedback:null,mistakeScoredPly:null,activeDrillId:null,drillStatus:null,drillMessage:'',drillHintShown:false,drillProgress:{},preview:null,batchReview:null,requestId:0,courseId:null,courseFinished:false,courseProgress:{},thinkingEnabled:false,thinkStop:null,thinkingAcknowledged:[],render(){},requestAnalysis(){},persist(){},populateBooks(){},drawBoard(){},clearSelection(){},describeBook(){},saveMistakes(){},saveDrillProgress(){},scheduleServerSync(){},renderMistakeSummary(){},playSound(){},toast(text){throw new Error(text);}});return g;}
+function game(){const g=Object.create(ctx.Trainer.prototype);g.parseFEN(rules.START_FEN);Object.assign(g,{rootFen:rules.START_FEN,history:[],cursor:0,evaluations:[],mode:'book',aiStrength:'casual',handicap:'none',humanSide:'w',ms:1500,soundEnabled:false,bookGuideArrow:true,demoSpeed:1000,demoMode:null,demoPlaying:false,demoTimer:null,book:ctx.books[0],books:[...ctx.books],mistakes:[],practiceReturn:null,activeMistakeId:null,mistakeFeedback:null,mistakeScoredPly:null,activeDrillId:null,drillStatus:null,drillMessage:'',drillHintShown:false,drillProgress:{},preview:null,batchReview:null,requestId:0,courseId:null,courseVariationId:null,courseFinished:false,courseProgress:{},thinkingEnabled:false,thinkStop:null,thinkingAcknowledged:[],render(){},requestAnalysis(){},persist(){},populateBooks(){},drawBoard(){},clearSelection(){},describeBook(){},saveMistakes(){},saveDrillProgress(){},scheduleServerSync(){},renderMistakeSummary(){},playSound(){},toast(text){throw new Error(text);}});return g;}
 test('book follows the exact line and engine takes over after deviation',()=>{
   const g=game();assert.equal(g.bookMove(),'h2e2');g.commit('h2e2','human');assert.equal(g.bookMove(),'h9g7');g.commit('h9g7','book');g.commit('c3c4','human');assert.equal(g.bookMove(),null);assert.match(g.bookMessage(),/偏离/);
 });
@@ -109,4 +109,22 @@ test('history auto-replay steps through recorded game and preserves speed prefer
   const restored=game();restored.applySession(JSON.parse(JSON.stringify(g.sessionData())));
   assert.equal(restored.demoSpeed,2000);assert.equal(restored.bookGuideArrow,false);
   g.stopDemo(false);
+});
+test('variation demo, hands-on variation practice, and automatic variation detection work seamlessly',()=>{
+  const g=game();g.toast=()=>{};g.courseId='cannon';
+  g.demoVariation('cannon-black-horiz-rook');
+  assert.equal(g.demoMode,'book');assert.equal(g.courseVariationId,'cannon-black-horiz-rook');assert.equal(g.cursor,3);
+  g.advanceDemo();assert.equal(g.cursor,4);assert.equal(g.history[3].uci,'i9i8');
+  g.stopDemo(false);
+
+  // Playing Red against Black's ply-3 variation should auto-play ply 3 so Red immediately practices ply 4 response.
+  g.humanSide='w';
+  g.practiceVariation('cannon-black-horiz-rook');
+  assert.equal(g.demoMode,null);assert.equal(g.cursor,4);assert.equal(g.turn,'w');assert.equal(g.bookMove(),'i0h0');
+
+  // Auto-recognition when player diverges on ply 4 from i0h0 to a0a1 (cannon-red-left-rook).
+  const g2=game();g2.toast=()=>{};g2.courseId='cannon';
+  for(const m of g2.book.moves.slice(0,4))g2.commit(m,'book');
+  g2.commit('a0a1','human');
+  assert.equal(g2.courseVariationId,'cannon-red-left-rook');assert.equal(g2.bookMove(),'b9c7');
 });

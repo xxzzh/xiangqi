@@ -97,7 +97,7 @@
           <input id="book-guide-arrow" type="checkbox" checked> 动手跟谱时显示原谱箭头提示
         </label>
         <button id="btn-import" class="text-button">＋ 导入自己的棋谱（支持自动演示）</button>
-        <p class="micro">推荐顺序：先点“自动演示打谱”看一遍双方怎么走、为什么走，看懂后再点“动手跟练”。</p>
+        <p class="micro">内置 8 大实战布局与 17 条常见变招分支。先点“自动演示打谱”，再在右侧切换对比不同变招的应对。</p>
       </section>
 
       <div class="learning-note">
@@ -221,10 +221,19 @@
       </section>
 
       <section id="course-panel" class="panel course-panel" hidden>
-        <div class="eyebrow">开局讲解</div>
+        <div class="eyebrow">开局讲解与变招</div>
         <div class="section-title">
           <h2 id="course-title"></h2>
           <span id="course-progress" class="pill"></span>
+        </div>
+        <div id="course-branch-bar" class="branch-bar" hidden>
+          <div class="branch-bar-head">
+            <strong id="course-branch-title"></strong>
+            <button id="btn-branch-mainline" class="text-button" type="button">↩ 切回主线</button>
+          </div>
+          <p id="course-branch-compare" class="branch-detail"></p>
+          <p id="course-branch-impact" class="branch-detail"></p>
+          <p id="course-branch-counter" class="branch-detail"></p>
         </div>
         <p id="course-goal" class="course-goal"></p>
         <h3 id="course-next"></h3>
@@ -234,6 +243,10 @@
         <button id="btn-course-demo" class="text-button">看本步示范</button>
         <button id="btn-course-rewind" class="button full" hidden>回到课程主线</button>
         <button id="btn-course-finish" class="button primary full" hidden>从这里继续实战</button>
+        <div id="course-variations-section" class="variations-section" hidden>
+          <div class="variations-title">🔀 本谱常见变招与应对</div>
+          <div id="course-variations-list" class="variations-list"></div>
+        </div>
       </section>
 
       <section class="panel coach-panel">

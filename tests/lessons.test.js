@@ -1,34 +1,49 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {XiangqiRules,START_FEN,coordinates}=require('../public/rules');
-const {OPENING_COURSES,coursePosition}=require('../public/lessons');
+const {OPENING_COURSES,courseBranch,coursePosition}=require('../public/lessons');
 const {criticalPosition,decisionKey}=require('../public/critical');
 
-test('all three courses contain twelve legal, explained moves and checkpoints for both sides',()=>{
-  assert.equal(OPENING_COURSES.length,3);
+test('all opening courses contain twelve legal, explained moves, checkpoints, and variations',()=>{
+  assert(OPENING_COURSES.length>=8);
   for(const course of OPENING_COURSES){
     const g=new XiangqiRules(course.fen);assert.equal(course.steps.length,12);
     for(const s of course.steps){assert(s.title&&s.why&&s.avoid);g.play(s.move);}
     assert(Object.keys(course.checkpoints).some(i=>Number(i)%2===0));assert(Object.keys(course.checkpoints).some(i=>Number(i)%2===1));
     for(const [i,checkpoint] of Object.entries(course.checkpoints)){assert(Number(i)<course.moves.length);assert(checkpoint.question&&checkpoint.answer);}
-  }
-});
-
-test('introductory mainlines never offer a rook to an immediate lower-value capture',()=>{
-  for(const course of OPENING_COURSES){
-    const g=new XiangqiRules(course.fen);
-    for(const move of course.moves){
-      g.play(move);
-      for(const reply of g.legalMoves()){
-        const [r,c,toR,toC]=coordinates(reply);
-        assert(!('NCP'.includes(g.board[r][c]?.toUpperCase())&&g.board[toR][toC]?.toUpperCase()==='R'),`${course.id}: ${move} allows ${reply} to win a rook`);
-      }
+    assert(Array.isArray(course.variations)&&course.variations.length>=2,`${course.id} must have at least 2 variations`);
+    for(const v of course.variations){
+      assert(v.title&&v.compare&&v.impact&&v.counterPlan&&v.steps.length>=4);
+      assert.notEqual(v.moves[0],course.moves[v.atPly],`${v.id} must diverge from mainline at ply ${v.atPly}`);
+      const branch=courseBranch(course,v.id);
+      const vg=new XiangqiRules(course.fen);
+      for(const s of branch.steps){assert(s.title&&s.why&&s.avoid);vg.play(s.move);}
     }
   }
 });
-test('course state distinguishes following, departure, completion and later continuation',()=>{
+
+test('introductory mainlines and variations never offer a rook to an immediate lower-value capture',()=>{
+  const checkLine=(label,fen,moves)=>{
+    const g=new XiangqiRules(fen);
+    for(const move of moves){
+      g.play(move);
+      for(const reply of g.legalMoves()){
+        const [r,c,toR,toC]=coordinates(reply);
+        assert(!('NCP'.includes(g.board[r][c]?.toUpperCase())&&g.board[toR][toC]?.toUpperCase()==='R'),`${label}: ${move} allows ${reply} to win a rook`);
+      }
+    }
+  };
+  for(const course of OPENING_COURSES){
+    checkLine(course.id,course.fen,course.moves);
+    for(const v of course.variations) checkLine(v.id,course.fen,courseBranch(course,v.id).moves);
+  }
+});
+test('course state distinguishes following, variation auto-detection, departure, completion and later continuation',()=>{
   const course=OPENING_COURSES[0];
   const state=coursePosition(course.id,course.fen,course.moves.slice(0,4),4);assert.equal(state.status,'following');assert(state.checkpoint);assert.equal(state.next.move,'i0h0');
+  const varHistory=[...course.moves.slice(0,4),'a0a1'];
+  const varState=coursePosition(course.id,course.fen,varHistory,5);
+  assert.equal(varState.status,'following');assert.equal(varState.variation.id,'cannon-red-left-rook');assert.equal(varState.next.move,'b9c7');
   assert.equal(coursePosition(course.id,course.fen,['c3c4'],1).status,'deviated');
   assert.equal(coursePosition(course.id,course.fen,[...course.moves,'a1b1'],13).status,'complete');
   assert.equal(coursePosition('custom',course.fen,[],0),null);

@@ -41,6 +41,7 @@ class XiangqiTrainer extends XiangqiBoard {
     this.referenceIndex = null;
     this.hintsVisible = false;
     this.courseId = null;
+    this.courseVariationId = null;
     this.courseFinished = false;
     this.courseDepartureSeen = false;
     this.courseProgress = {};
@@ -120,10 +121,12 @@ class XiangqiTrainer extends XiangqiBoard {
 
   describeBook() {
     const book = this.books.find(b => b.id === $('book-select').value);
+    const course = OPENING_COURSES.find(c => c.id === book?.id);
     const progress = this.courseProgress?.[book?.id];
+    const varNote = course?.variations?.length ? `（含 ${course.variations.length} 条常见变招与应对）` : '';
     $('book-description').textContent = (book?.description || '导入的主线，可执红或执黑练习。') +
-      (progress ? ` 已完成入门演练 ${progress.completions} 次。` : '');
-    $('btn-course').disabled = !OPENING_COURSES.some(c => c.id === book?.id);
+      varNote + (progress ? ` 已完成演练 ${progress.completions} 次。` : '');
+    $('btn-course').disabled = !course;
   }
 
   bind() {
@@ -167,7 +170,7 @@ class XiangqiTrainer extends XiangqiBoard {
 
     $('mode').onchange = () => {
       this.mode = $('mode').value;
-      if (this.mode !== 'book') this.courseId = null;
+      if (this.mode !== 'book') { this.courseId = null; this.courseVariationId = null; }
       this.thinkStop = null;
       this.exitPreview(false);
       this.cancelAnalysis();
@@ -292,9 +295,13 @@ class XiangqiTrainer extends XiangqiBoard {
       const state = this.courseState();
       if (state) { this.courseDepartureSeen = false; this.truncate(state.matched); }
     };
+    if ($('btn-branch-mainline')) {
+      $('btn-branch-mainline').onclick = () => this.returnToCourseMainline();
+    }
     $('btn-course-finish').onclick = () => {
       this.stopDemo(false);
       this.courseId = null;
+      this.courseVariationId = null;
       this.courseFinished = false;
       this.thinkStop = null;
       this.paused = false;
@@ -345,6 +352,7 @@ class XiangqiTrainer extends XiangqiBoard {
       if ($('mode')) $('mode').value = 'book';
     }
     this.courseId = guided && OPENING_COURSES.some(c => c.id === this.book.id) ? this.book.id : null;
+    this.courseVariationId = null;
     this.courseFinished = false;
     this.courseDepartureSeen = false;
     this.thinkStop = null;
@@ -372,6 +380,12 @@ class XiangqiTrainer extends XiangqiBoard {
   }
 
   bookMove() {
+    const state = this.courseState();
+    if (state) {
+      if (state.status !== 'following' || this.cursor >= state.activeMoves.length) return null;
+      const move = state.activeMoves[this.cursor];
+      return this.legalMoves().includes(move) ? move : null;
+    }
     if (this.mode !== 'book' || positionKey(this.rootFen) !== positionKey(this.book.fen) || this.cursor >= this.book.moves.length) return null;
     if (this.history.slice(0, this.cursor).some((m, i) => m.uci !== this.book.moves[i])) return null;
     const move = this.book.moves[this.cursor];
@@ -379,12 +393,14 @@ class XiangqiTrainer extends XiangqiBoard {
   }
 
   bookMessage() {
+    const cState = this.courseState();
+    const branchLabel = cState?.variation ? `${this.book.title} · ${cState.variation.title}` : this.book.title;
     if (this.demoMode === 'book') {
       return this.demoPlaying
-        ? `自动演示打谱中 · ${this.book.title} · 第 ${this.cursor} / ${this.history.length} 手（每 ${(this.demoSpeed / 1000).toFixed(this.demoSpeed % 1000 === 0 ? 0 : 1)} 秒走一步）`
+        ? `自动演示打谱中 · ${branchLabel} · 第 ${this.cursor} / ${this.history.length} 手（每 ${(this.demoSpeed / 1000).toFixed(this.demoSpeed % 1000 === 0 ? 0 : 1)} 秒走一步）`
         : this.cursor >= this.history.length
-          ? `自动演示已完成 · ${this.book.title}。点“我来动手练”即可亲自上手演练。`
-          : `演示已暂停 · ${this.book.title} · 第 ${this.cursor} / ${this.history.length} 手。可查看皮卡鱼评分或继续播放。`;
+          ? `自动演示已完成 · ${branchLabel}。点“我来动手练”即可亲自上手演练。`
+          : `演示已暂停 · ${branchLabel} · 第 ${this.cursor} / ${this.history.length} 手。可查看皮卡鱼评分或继续播放。`;
     }
     if (this.demoMode === 'replay') {
       return this.demoPlaying
@@ -395,11 +411,14 @@ class XiangqiTrainer extends XiangqiBoard {
       const drill = this.currentDrill();
       return drill ? `杀法专项 · ${drill.title}（${drill.movesToMate} 步杀）` : '杀法专项训练中';
     }
-    if (this.courseState()?.status === 'complete') return '本课演练已完成。查看课程要点后，点“从这里继续实战”继续练习。';
+    if (cState?.status === 'complete') return cState.variation ? `变招“${cState.variation.title}”演练完成！可切回主线或继续实战。` : '本课演练已完成。查看课程要点后，点“从这里继续实战”继续练习。';
     if (this.mode !== 'book') {
       if (this.mode === 'free') return '自由分析：你可以操作双方；每次落子后自动重新评估。';
       const label = typeof SPARRING_STRENGTHS !== 'undefined' ? SPARRING_STRENGTHS[this.aiStrength]?.label : '皮卡鱼陪练';
       return `${label || '引擎陪练'} · 教练评分始终使用全力标准。`;
+    }
+    if (cState?.variation && cState.status === 'following') {
+      return `变招跟练中 · ${cState.variation.title} · 第 ${this.cursor + 1} / ${cState.activeMoves.length} 手`;
     }
     if (positionKey(this.rootFen) !== positionKey(this.book.fen) ||
         this.history.slice(0, Math.min(this.cursor, this.book.moves.length)).some((m, i) => m.uci !== this.book.moves[i])) {
@@ -456,6 +475,14 @@ class XiangqiTrainer extends XiangqiBoard {
 
       const checked = this.isKingExposed(this.turn === 'w' ? 'K' : 'k');
       this.playSound(checked ? 'check' : move.captured ? 'capture' : 'move');
+
+      if (this.courseId && !this.courseVariationId) {
+        const autoState = this.courseState();
+        if (autoState?.variation) {
+          this.courseVariationId = autoState.variation.id;
+          this.toast(`已识别常见变招：${autoState.variation.title}`);
+        }
+      }
 
       if (source === 'human' && this.activeMistakeId) {
         const entry = this.mistakes.find(m => m.id === this.activeMistakeId);
@@ -687,6 +714,7 @@ class XiangqiTrainer extends XiangqiBoard {
     this.mode = 'book';
     if ($('mode')) $('mode').value = 'book';
     this.courseId = OPENING_COURSES.some(c => c.id === this.book.id) ? this.book.id : null;
+    this.courseVariationId = null;
     this.courseFinished = false;
     this.courseDepartureSeen = false;
     this.thinkStop = null;
@@ -792,11 +820,111 @@ class XiangqiTrainer extends XiangqiBoard {
   }
 
   switchDemoToPractice() {
+    if (this.courseId && this.courseVariationId) {
+      this.practiceVariation(this.courseVariationId);
+      return;
+    }
     const isCourse = OPENING_COURSES.some(c => c.id === this.book.id);
     if ($('book-select')) $('book-select').value = this.book.id;
     this.stopDemo(false);
     this.startNew(true, isCourse, true);
     this.toast(isCourse ? '已切换为带讲解动手跟练，金色箭头会提示原谱走法。' : '已切换为动手跟谱练习，金色箭头会提示原谱走法。');
+  }
+
+  demoVariation(variationId) {
+    const course = OPENING_COURSES.find(c => c.id === (this.courseId || this.book?.id));
+    if (!course) return;
+    const branch = courseBranch(course, variationId);
+    if (!branch.variation) return;
+    this.stopDemo(false);
+    this.stopBatchReview(false);
+    this.exitPreview(false);
+    this.cancelAnalysis();
+
+    this.practiceReturn = null;
+    this.activeMistakeId = null;
+    this.mistakeFeedback = null;
+    this.activeDrillId = null;
+    this.drillStatus = null;
+    this.referenceIndex = null;
+    this.book = this.books.find(b => b.id === course.id) || this.book;
+    if ($('book-select')) $('book-select').value = course.id;
+    this.mode = 'book';
+    if ($('mode')) $('mode').value = 'book';
+    this.courseId = course.id;
+    this.courseVariationId = branch.variation.id;
+    this.courseFinished = false;
+    this.courseDepartureSeen = false;
+    this.thinkStop = null;
+    this.lessonRevealKey = null;
+
+    this.rootFen = course.fen;
+    const g = new XiangqiRules(this.rootFen);
+    this.history = branch.moves.map(uci => ({ ...g.play(uci), source: 'book' }));
+    this.evaluations = [];
+    this.currentEval = null;
+    this.lastData = null;
+    this.paused = true;
+    this.setPosition(branch.variation.atPly);
+
+    this.demoMode = 'book';
+    this.demoPlaying = true;
+    this.render();
+    this.persist();
+    this.scheduleDemoTick();
+  }
+
+  practiceVariation(variationId) {
+    const course = OPENING_COURSES.find(c => c.id === (this.courseId || this.book?.id));
+    if (!course) return;
+    const branch = courseBranch(course, variationId);
+    if (!branch.variation) return;
+    this.stopDemo(false);
+    this.stopBatchReview(false);
+    this.exitPreview(false);
+    this.cancelAnalysis();
+
+    this.practiceReturn = null;
+    this.activeMistakeId = null;
+    this.mistakeFeedback = null;
+    this.activeDrillId = null;
+    this.drillStatus = null;
+    this.referenceIndex = null;
+    this.book = this.books.find(b => b.id === course.id) || this.book;
+    if ($('book-select')) $('book-select').value = course.id;
+    this.mode = 'book';
+    if ($('mode')) $('mode').value = 'book';
+    this.courseId = course.id;
+    this.courseVariationId = branch.variation.id;
+    this.courseFinished = false;
+    this.courseDepartureSeen = false;
+    this.thinkStop = null;
+    this.thinkingAcknowledged = [];
+    this.lessonRevealKey = null;
+
+    this.rootFen = course.fen;
+    const isHumanFork = (branch.variation.atPly % 2 === 0) === (this.humanSide === 'w');
+    const startPly = isHumanFork ? branch.variation.atPly : Math.min(branch.moves.length, branch.variation.atPly + 1);
+    const g = new XiangqiRules(this.rootFen);
+    this.history = branch.moves.slice(0, startPly).map(uci => ({ ...g.play(uci), source: 'book' }));
+    this.evaluations = [];
+    this.currentEval = null;
+    this.lastData = null;
+    this.paused = false;
+    this.setPosition(startPly);
+
+    this.render();
+    this.requestAnalysis();
+    this.persist();
+    this.toast(`进入变招演练：${branch.variation.title}，金色箭头提示推荐应对。`);
+  }
+
+  returnToCourseMainline() {
+    if (!this.courseId) return;
+    const wasDemo = this.demoMode === 'book';
+    this.courseVariationId = null;
+    if (wasDemo) this.startBookDemo(false);
+    else this.startNew(true, true, true);
   }
 
   stopDemo(keepMode = false) {
@@ -820,15 +948,17 @@ class XiangqiTrainer extends XiangqiBoard {
     const total = this.history.length;
     const step = this.cursor;
     const statusText = this.demoPlaying ? '自动演示中' : step >= total ? '演示已完成' : '演示已暂停';
-    const title = this.demoMode === 'book' ? this.book.title : '本局自动回放';
+    const cState = this.courseState();
+    const title = this.demoMode === 'book'
+      ? (cState?.variation ? `${this.book.title} · ${cState.variation.title}` : this.book.title)
+      : '本局自动回放';
     $('demo-label').textContent = `${statusText} · ${title}（第 ${step} / ${total} 手）`;
 
     let note = `每隔 ${(this.demoSpeed / 1000).toFixed(this.demoSpeed % 1000 === 0 ? 0 : 1)} 秒自动走出红黑双方下一步（按空格可暂停/继续）。`;
     if (step > 0) {
       const m = this.history[step - 1];
       const who = isRed(m.piece) ? '红方' : '黑方';
-      const course = this.demoMode === 'book' ? OPENING_COURSES.find(c => c.id === this.book.id) : null;
-      const lessonStep = course?.steps?.[step - 1];
+      const lessonStep = this.demoMode === 'book' ? cState?.activeSteps?.[step - 1] : null;
       if (lessonStep) {
         note = `${who} ${m.name}（${lessonStep.title}）：${lessonStep.why}`;
       } else {
@@ -1647,7 +1777,7 @@ class XiangqiTrainer extends XiangqiBoard {
   }
 
   // ===== Courses & Critical Checkpoints =====
-  courseState() { return this.courseId && this.mode === 'book' ? coursePosition(this.courseId, this.rootFen, this.history, this.cursor) : null; }
+  courseState() { return this.courseId && this.mode === 'book' ? coursePosition(this.courseId, this.rootFen, this.history, this.cursor, this.courseVariationId) : null; }
   decisionKey() { return decisionKey(this.toFEN(), this.cursor, this.humanSide); }
 
   loadCourseProgress() {
@@ -1728,20 +1858,38 @@ class XiangqiTrainer extends XiangqiBoard {
     const state = this.courseState();
     $('course-panel').hidden = !state;
     if (!state) return;
-    const { course, status } = state;
+    const { course, variation, activeMoves, activeSteps, status } = state;
     $('course-title').textContent = course.title;
-    $('course-progress').textContent = `${Math.min(this.cursor, course.moves.length)} / ${course.moves.length} 手`;
+    $('course-progress').textContent = `${Math.min(this.cursor, activeMoves.length)} / ${activeMoves.length} 手`;
+
+    const branchBar = $('course-branch-bar');
+    if (branchBar) {
+      branchBar.hidden = !variation;
+      if (variation) {
+        $('course-branch-title').textContent = variation.title;
+        $('course-branch-compare').textContent = `变动对比：${variation.compare}`;
+        $('course-branch-impact').textContent = `局面变化：${variation.impact}`;
+        $('course-branch-counter').textContent = `应对思路：${variation.counterPlan}`;
+      }
+    }
+
     $('course-goal').textContent = this.humanSide === 'w' ? `你执红：${course.redGoal}` : `你执黑：${course.blackGoal}`;
     $('course-next').textContent = status === 'complete'
-      ? '本课演示已完成'
+      ? (variation ? '本条变招演练已完成' : '本课演示已完成')
       : status === 'deviated'
         ? '已经变招，先重新判断双方威胁'
         : this.demoMode === 'book' && this.cursor > 0 && state.previous
           ? `第 ${this.cursor} 手 · ${this.history[this.cursor - 1].name}：${state.previous.title}`
           : `本步目标：${state.next.title}`;
-    const recent = status === 'deviated' ? [] : course.steps.slice(Math.max(0, this.cursor - 2), Math.min(this.cursor, course.steps.length));
-    $('course-why').textContent = status === 'complete' ? course.summary : status === 'deviated' ? '变招也可能是好棋。引擎会接手应招；你可以研究新局面，也可以退回课程主线。' : recent.length ? recent.map((note, i) => `${(this.cursor - recent.length + i) % 2 === 0 ? '红方' : '黑方'}：${note.why}`).join('\n') : '每走一步，先检查对方威胁，再完成出子目标。下方讲解会随双方落子更新。';
-    $('course-caution').textContent = status === 'following' ? (state.previous?.avoid || '先理解目的，再逐步熟悉走法；对方不必照着这条示例主线应招。') : status === 'deviated' ? '可以继续研究变招，或返回偏离前的课程位置。返回会舍弃后续着法，需要保留时先导出。' : '完成演练不代表已经掌握全部变化；再换一方练习，或从这里继续实战。';
+    const recent = status === 'deviated' ? [] : activeSteps.slice(Math.max(0, this.cursor - 2), Math.min(this.cursor, activeSteps.length));
+    $('course-why').textContent = status === 'complete'
+      ? (variation ? `变招总结：${variation.counterPlan}` : course.summary)
+      : status === 'deviated'
+        ? '变招也可能是好棋。引擎会接手应招；你可以研究新局面，也可以退回课程主线。'
+        : recent.length
+          ? recent.map((note, i) => `${(this.cursor - recent.length + i) % 2 === 0 ? '红方' : '黑方'}：${note.why}`).join('\n')
+          : '每走一步，先检查对方威胁，再完成出子目标。下方讲解会随双方落子更新。';
+    $('course-caution').textContent = status === 'following' ? (state.previous?.avoid || '先理解目的，再逐步熟悉走法；对方不必照着这条示例主线应招。') : status === 'deviated' ? '可以继续研究变招，或返回偏离前的课程位置。返回会舍弃后续着法，需要保留时先导出。' : '完成演练不代表已经掌握全部变化；再对比下方其他变招，或从这里继续实战。';
     $('btn-course-demo').hidden = status !== 'following' || Boolean(this.demoMode);
     $('btn-course-rewind').hidden = status !== 'deviated' || Boolean(this.demoMode);
     $('btn-course-finish').hidden = status !== 'complete';
@@ -1756,6 +1904,54 @@ class XiangqiTrainer extends XiangqiBoard {
     if (reveal) {
       const g = new XiangqiRules(this.toFEN());
       $('course-demo').textContent = `示范：${g.notation(state.next.move)}。${state.next.why}`;
+    }
+
+    const varSection = $('course-variations-section');
+    const varList = $('course-variations-list');
+    if (varSection && varList) {
+      const variations = course.variations || [];
+      varSection.hidden = !variations.length;
+      varList.replaceChildren();
+      for (const v of variations) {
+        const isActive = variation?.id === v.id;
+        const atFork = !isActive && (this.cursor === v.atPly || this.cursor === v.atPly + 1);
+        const card = document.createElement('article');
+        card.className = `variation-card ${isActive ? 'active' : ''} ${atFork ? 'at-fork' : ''}`;
+
+        const head = document.createElement('div');
+        head.className = 'variation-head';
+        const title = document.createElement('strong');
+        title.textContent = v.title;
+        const tag = document.createElement('span');
+        tag.className = `variation-tag ${isActive ? 'active' : atFork ? 'fork' : ''}`;
+        tag.textContent = isActive ? '当前分支' : atFork ? `第${v.atPly + 1}手可分叉` : `第${v.atPly + 1}手分叉`;
+        head.append(title, tag);
+
+        const cmp = document.createElement('p');
+        cmp.className = 'variation-copy';
+        cmp.textContent = `变动：${v.compare}`;
+        const counter = document.createElement('p');
+        counter.className = 'variation-copy';
+        counter.textContent = `应对：${v.counterPlan}`;
+
+        const actions = document.createElement('div');
+        actions.className = 'variation-actions';
+        const btnDemo = document.createElement('button');
+        btnDemo.className = 'button primary';
+        btnDemo.type = 'button';
+        btnDemo.textContent = '▶ 1秒演示此变招';
+        btnDemo.onclick = () => this.demoVariation(v.id);
+
+        const btnPractice = document.createElement('button');
+        btnPractice.className = 'button';
+        btnPractice.type = 'button';
+        btnPractice.textContent = '✍ 动手练此变招';
+        btnPractice.onclick = () => this.practiceVariation(v.id);
+
+        actions.append(btnDemo, btnPractice);
+        card.append(head, cmp, counter, actions);
+        varList.appendChild(card);
+      }
     }
   }
 
@@ -2069,6 +2265,7 @@ class XiangqiTrainer extends XiangqiBoard {
       bookGuideArrow: this.bookGuideArrow,
       demoSpeed: this.demoSpeed,
       courseId: this.courseId,
+      courseVariationId: this.courseVariationId,
       courseFinished: this.courseFinished,
       courseDepartureSeen: this.courseDepartureSeen,
       thinkingEnabled: this.thinkingEnabled,
@@ -2144,6 +2341,8 @@ class XiangqiTrainer extends XiangqiBoard {
     this.bookGuideArrow = data.bookGuideArrow !== false;
     this.demoSpeed = [600, 1000, 2000, 3000].includes(data.demoSpeed) ? data.demoSpeed : 1000;
     this.courseId = this.mode === 'book' && OPENING_COURSES.some(c => c.id === data.courseId && c.id === this.book.id && positionKey(c.fen) === positionKey(data.rootFen)) ? data.courseId : null;
+    const activeCourse = OPENING_COURSES.find(c => c.id === this.courseId);
+    this.courseVariationId = activeCourse?.variations?.some(v => v.id === data.courseVariationId) ? data.courseVariationId : null;
     this.courseFinished = Boolean(data.courseFinished);
     this.courseDepartureSeen = Boolean(data.courseDepartureSeen);
     this.lessonRevealKey = null;
