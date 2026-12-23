@@ -1,0 +1,89 @@
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xiangqi-study-api-'));
+process.env.STUDY_DATA_PATH = path.join(tempDir, 'study-data.json');
+
+const { startServer, stopServer, sanitizeStudyData, readStudyData, writeStudyData, validateRequest } = require('../server');
+const { XiangqiRules, START_FEN } = require('../public/rules');
+const { createStudyEntry } = require('../public/study');
+
+let started = false;
+after(async () => {
+  if (started) await stopServer();
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+test('validateRequest accepts 300ms batch review and rejects invalid times', () => {
+  const req = validateRequest({ id: 7, fen: START_FEN, moves: ['h2e2'], ms: 300 });
+  assert.equal(req.ms, 300);
+  assert.throws(() => validateRequest({ id: 7, fen: START_FEN, moves: [], ms: 100 }));
+});
+
+test('study data persistence sanitizes and roundtrips mistakes, courses and drills', () => {
+  const g = new XiangqiRules();
+  const move = { ...g.play('b0c2'), source: 'human' };
+  const entry = createStudyEntry({
+    rootFen: START_FEN,
+    history: [move],
+    evaluations: [
+      { value: 20, type: 'cp', done: true, bestMove: 'h2e2' },
+      { value: -200, type: 'cp', done: true }
+    ]
+  }, 0);
+  entry.streak = 2;
+  entry.mastered = true;
+
+  const saved = writeStudyData({
+    mistakes: [entry, { bad: true }],
+    courseProgress: { cannon: { completions: 3, completedAt: 1000 }, unknown: { completions: 9 } },
+    drillProgress: { 'white-face': { solved: true, attempts: 1, solvedAt: 2000 }, fake: { solved: true, attempts: 1 } }
+  }, process.env.STUDY_DATA_PATH);
+
+  assert.equal(saved.mistakes.length, 1);
+  assert.equal(saved.mistakes[0].mastered, true);
+  assert.equal(saved.courseProgress.cannon.completions, 3);
+  assert.equal(saved.courseProgress.unknown, undefined);
+  assert.equal(saved.drillProgress['white-face'].solved, true);
+  assert.equal(saved.drillProgress.fake, undefined);
+
+  const loaded = readStudyData(process.env.STUDY_DATA_PATH);
+  assert.equal(loaded.mistakes.length, 1);
+  assert.equal(loaded.drillProgress['white-face'].solved, true);
+  assert.throws(() => sanitizeStudyData(null));
+});
+
+test('HTTP /api/study-data serves, saves, and rejects cross-origin writes', async () => {
+  const port = await startServer(0);
+  started = true;
+  const base = `http://127.0.0.1:${port}`;
+
+  const health = await (await fetch(`${base}/api/health`)).json();
+  assert.equal(health.ok, true);
+
+  const putRes = await fetch(`${base}/api/study-data`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Origin: base },
+    body: JSON.stringify({
+      mistakes: [],
+      courseProgress: { pawn: { completions: 2, completedAt: 1234 } },
+      drillProgress: { 'horse-cannon': { solved: true, attempts: 1, solvedAt: 5678 } }
+    })
+  });
+  assert.equal(putRes.status, 200);
+
+  const getBody = await (await fetch(`${base}/api/study-data`)).json();
+  assert.equal(getBody.ok, true);
+  assert.equal(getBody.data.courseProgress.pawn.completions, 2);
+  assert.equal(getBody.data.drillProgress['horse-cannon'].solved, true);
+
+  const crossOrigin = await fetch(`${base}/api/study-data`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Origin: 'http://evil.example' },
+    body: JSON.stringify({ mistakes: [], courseProgress: {}, drillProgress: {} })
+  });
+  assert.equal(crossOrigin.status, 403);
+});

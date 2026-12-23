@@ -35,3 +35,4 @@ engine/
 .runtime/
 runtime/
 portable.json
+data/

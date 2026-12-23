@@ -456,7 +456,10 @@ XiangqiRules.prototype.notation = function(uci) {
   const end=nr===r || 'NBA'.includes(p.toUpperCase()) ? (red?9-nc:nc+1):Math.abs(nr-r);
   return lead+action+nums[end];
 };
-const normalizeNotation = s => s.replace(/[車馬砲帥將後進]/g,c=>({'車':'车','馬':'马','砲':'炮','帥':'帅','將':'将','後':'后','進':'进'}[c])).replace(/[一二三四五六七八九]/g,c=>'123456789'['一二三四五六七八九'.indexOf(c)]).replace(/[１-９]/g,c=>String(c.charCodeAt(0)-0xff10));
+const normalizeNotation = s => s
+  .replace(/[車俥馬傌砲包帥將後進]/g, c => ({ '車': '车', '俥': '车', '馬': '马', '傌': '马', '砲': '炮', '包': '炮', '帥': '帅', '將': '将', '後': '后', '進': '进' }[c]))
+  .replace(/[一二三四五六七八九]/g, c => '123456789'['一二三四五六七八九'.indexOf(c)])
+  .replace(/[１-９]/g, c => String(c.charCodeAt(0) - 0xff10));
 function parseRecord(text) {
   if(typeof text!=='string'||text.length>200000) throw new Error('棋谱为空或过大（上限 200KB）');
   const fenMatch=text.match(/\[FEN\s+"([^"\r\n]+)"\]/i);
@@ -490,7 +493,22 @@ function parseRecord(text) {
   return {title:titleMatch?.[1]||'导入的棋谱',fen,moves,hasVariations};
 }
 function redScore(line,turn) { return line.score*(turn==='w'?1:-1); }
-const api={XiangqiRules,START_FEN,PIECE_CHARS,isRed,coordinates,toUCI,positionKey,parseRecord,redScore};
+const HANDICAP_PRESETS = {
+  none: { id: 'none', label: '标准对弈 · 无让子', description: '完整子力对弈。' },
+  knight: { id: 'knight', label: 'AI 让左马 · 攻防练手', description: 'AI 少一匹马，适合练习出子与进攻配合。' },
+  two_knights: { id: 'two_knights', label: 'AI 让双马 · 新手破局', description: 'AI 少双马，专注建立攻势与收官杀法。' },
+  rook: { id: 'rook', label: 'AI 让一车 · 专项练习', description: 'AI 少一辆车，重点练习大优局面的稳健转化。' }
+};
+function handicapFen(preset, humanSide = 'w') {
+  if (!preset || preset === 'none' || !HANDICAP_PRESETS[preset]) return START_FEN;
+  const game = new XiangqiRules(START_FEN);
+  const aiRow = humanSide === 'w' ? 0 : 9;
+  if (preset === 'knight') game.board[aiRow][1] = null;
+  else if (preset === 'two_knights') { game.board[aiRow][1] = null; game.board[aiRow][7] = null; }
+  else if (preset === 'rook') game.board[aiRow][0] = null;
+  return game.toFEN();
+}
+const api={XiangqiRules,START_FEN,PIECE_CHARS,isRed,coordinates,toUCI,positionKey,parseRecord,redScore,HANDICAP_PRESETS,handicapFen};
 if(typeof module!=="undefined" && module.exports) module.exports=api;
 else Object.assign(root,api);
 })(globalThis);

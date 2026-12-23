@@ -2,7 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const {XiangqiRules,START_FEN,parseRecord,redScore}=require('../public/rules');
+const {XiangqiRules,START_FEN,parseRecord,redScore,handicapFen}=require('../public/rules');
 
 test('initial position has 44 legal moves and 1920 legal two-ply sequences',()=>{
   const g=new XiangqiRules();assert.equal(g.legalMoves().length,44);
@@ -34,7 +34,17 @@ test('a checkmated side has no legal moves',()=>{
   assert.equal(g.legalMoves().length,0);
 });
 test('every bundled training line is legal',()=>{
-  const ctx={...require('../public/rules'),...require('../public/study'),...require('../public/lessons'),...require('../public/critical'),XiangqiBoard:class{},window:{addEventListener(){}},document:{getElementById(){}}};vm.createContext(ctx);
+  const ctx={...require('../public/rules'),...require('../public/study'),...require('../public/lessons'),...require('../public/drills'),...require('../public/critical'),XiangqiBoard:class{},window:{addEventListener(){}},document:{getElementById(){}}};vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(require.resolve('../public/trainer.js'),'utf8')+'\nglobalThis.books=TRAINING_BOOKS;',ctx);
   for(const book of ctx.books){const g=new XiangqiRules(book.fen);for(const move of book.moves)g.play(move);}
+});
+test('variant Chinese piece characters and handicap FEN presets work cleanly',()=>{
+  const parsed=parseRecord('包二平五 傌8进7 傌二进三 俥9平8');
+  assert.deepEqual(parsed.moves,['h2e2','h9g7','h0g2','i9h9']);
+  const knightRed=new XiangqiRules(handicapFen('knight','w'));
+  assert.equal(knightRed.board[0][1],null);assert.equal(knightRed.board[9][1],'N');
+  const twoKnightsBlack=new XiangqiRules(handicapFen('two_knights','b'));
+  assert.equal(twoKnightsBlack.board[9][1],null);assert.equal(twoKnightsBlack.board[9][7],null);assert.equal(twoKnightsBlack.board[0][1],'n');
+  const rookRed=new XiangqiRules(handicapFen('rook','w'));
+  assert.equal(rookRed.board[0][0],null);
 });

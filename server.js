@@ -8,8 +8,12 @@ const { createHash } = require('node:crypto');
 const version = require('./package.json').version;
 const instanceId = createHash('sha256').update(fs.realpathSync(__dirname).replace(/[\\/]+$/, '').toLowerCase()).digest('hex').slice(0, 16);
 const { XiangqiRules, START_FEN } = require('./public/rules');
+const { validateStudyEntry } = require('./public/study');
+const { OPENING_COURSES } = require('./public/lessons');
+const { TACTICAL_DRILLS } = require('./public/drills');
 const ENGINE_PATH = process.env.ENGINE_PATH || path.join(__dirname, 'engine', process.platform === 'win32' ? 'Pikafish-Windows-x86-64-universal.exe' : 'pikafish');
 const NNUE_PATH = process.env.NNUE_PATH || path.join(__dirname, 'engine', 'pikafish.nnue');
+const STUDY_DATA_PATH = process.env.STUDY_DATA_PATH || path.join(__dirname, 'data', 'study-data.json');
 
 function parseInfo(line) {
   const score = line.match(/\bscore (cp|mate) (-?\d+)/), pv = line.match(/\bpv (.+)$/);
@@ -40,7 +44,7 @@ class PikafishEngine {
   onLine(line) {
     if (line === 'uciok') {
       this.send(`setoption name EvalFile value ${NNUE_PATH}`);
-      this.send('setoption name Threads value 2'); this.send('setoption name Hash value 64'); this.send('setoption name MultiPV value 3'); this.send('isready');
+      this.send('setoption name Threads value 2'); this.send('setoption name Hash value 64'); this.send('setoption name MultiPV value 5'); this.send('isready');
     } else if (line === 'readyok' && !this.ready) {
       clearTimeout(this.startTimer); this.ready = true; this.resolveStart?.(); this.resolveStart = null; this.rejectStart = null; this.pump();
     } else if (line.startsWith('info ') && this.active) {
@@ -83,16 +87,85 @@ class PikafishEngine {
   }
 }
 function validateRequest(msg) {
-  if (!Number.isSafeInteger(msg.id) || !Array.isArray(msg.moves) || msg.moves.length > 600 || ![500,1500,3000].includes(msg.ms)) throw new Error('分析请求参数不正确');
+  if (!Number.isSafeInteger(msg.id) || !Array.isArray(msg.moves) || msg.moves.length > 600 || ![300,500,1500,3000].includes(msg.ms)) throw new Error('分析请求参数不正确');
   const fen = msg.fen || START_FEN, game = new XiangqiRules(fen);
   for (const move of msg.moves) game.play(move);
   return { id: msg.id, fen, moves: msg.moves, ms: msg.ms, currentFen: game.toFEN() };
 }
+function sanitizeStudyData(payload) {
+  if (!payload || typeof payload !== 'object') throw new Error('学习数据格式不正确');
+  const mistakes = [];
+  if (Array.isArray(payload.mistakes)) {
+    for (const item of payload.mistakes.slice(0, 100)) {
+      try {
+        const clean = validateStudyEntry(item);
+        if (!mistakes.some(m => m.id === clean.id)) mistakes.push(clean);
+      } catch { /* Ignore corrupted single item while preserving valid entries. */ }
+    }
+  }
+  const courseProgress = {};
+  if (payload.courseProgress && typeof payload.courseProgress === 'object') {
+    for (const course of OPENING_COURSES) {
+      const item = payload.courseProgress[course.id];
+      if (Number.isSafeInteger(item?.completions) && item.completions > 0 && item.completions <= 100000) {
+        courseProgress[course.id] = { completions: item.completions, completedAt: Number.isFinite(item.completedAt) ? item.completedAt : null };
+      }
+    }
+  }
+  const drillProgress = {};
+  if (payload.drillProgress && typeof payload.drillProgress === 'object') {
+    for (const drill of TACTICAL_DRILLS) {
+      const item = payload.drillProgress[drill.id];
+      if (item && typeof item === 'object') {
+        const attempts = Number.isSafeInteger(item.attempts) && item.attempts >= 0 ? Math.min(item.attempts, 100000) : 0;
+        const solved = item.solved === true;
+        if (solved || attempts > 0) {
+          drillProgress[drill.id] = { solved, attempts, solvedAt: Number.isFinite(item.solvedAt) ? item.solvedAt : null };
+        }
+      }
+    }
+  }
+  return { mistakes, courseProgress, drillProgress, updatedAt: Date.now() };
+}
+function readStudyData(filePath = STUDY_DATA_PATH) {
+  try {
+    if (!fs.existsSync(filePath)) return { mistakes: [], courseProgress: {}, drillProgress: {}, updatedAt: null };
+    const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    return sanitizeStudyData(raw);
+  } catch {
+    return { mistakes: [], courseProgress: {}, drillProgress: {}, updatedAt: null };
+  }
+}
+function writeStudyData(payload, filePath = STUDY_DATA_PATH) {
+  const clean = sanitizeStudyData(payload);
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tempPath, JSON.stringify(clean, null, 2) + '\n', 'utf8');
+  fs.renameSync(tempPath, filePath);
+  return clean;
+}
+function isSameOrigin(req) {
+  return !req.headers.origin || req.headers.origin === `http://${req.headers.host}`;
+}
 const app = express(); app.disable('x-powered-by');
+app.use(express.json({ limit: '512kb' }));
 app.get('/api/health', (_req,res) => res.json({ app: 'xiangqi-study', ok: true, version, instanceId, engineInstalled: fs.existsSync(ENGINE_PATH) && fs.existsSync(NNUE_PATH) }));
+app.get('/api/study-data', (req, res) => {
+  if (!isSameOrigin(req)) return res.status(403).json({ ok: false, message: '拒绝跨站请求' });
+  res.json({ ok: true, data: readStudyData() });
+});
+app.put('/api/study-data', (req, res) => {
+  if (!isSameOrigin(req)) return res.status(403).json({ ok: false, message: '拒绝跨站请求' });
+  try {
+    const saved = writeStudyData(req.body);
+    res.json({ ok: true, data: saved });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
 app.use(express.static(process.env.PUBLIC_PATH || path.join(__dirname, 'public')));
 const server = http.createServer(app), engines = new Set();
-const wss = new WebSocketServer({ server, maxPayload: 32768, verifyClient: ({req}) => !req.headers.origin || req.headers.origin === `http://${req.headers.host}` });
+const wss = new WebSocketServer({ server, maxPayload: 32768, verifyClient: ({req}) => isSameOrigin(req) });
 wss.on('connection', ws => {
   const emit = message => { if (ws.readyState === 1) ws.send(JSON.stringify(message)); };
   if (engines.size >= 4) { emit({type:'error',message:'最多同时打开 4 个棋盘，请关闭多余页面'}); ws.close(); return; }
@@ -117,6 +190,6 @@ async function startServer(port = Number(process.env.PORT || 3000)) {
 }
 function stopEngine() { for(const engine of engines) engine.quit(); }
 async function stopServer() { stopEngine(); for(const client of wss.clients) client.terminate(); await new Promise(resolve => server.close(resolve)); }
-module.exports = { startServer, stopServer, stopEngine, PikafishEngine, parseInfo, validateRequest };
+module.exports = { startServer, stopServer, stopEngine, PikafishEngine, parseInfo, validateRequest, sanitizeStudyData, readStudyData, writeStudyData };
 if (require.main === module) startServer().catch(error => { console.error(error.message); process.exitCode=1; });
 for(const signal of ['SIGINT','SIGTERM']) process.on(signal,()=>{stopEngine();process.exit();});

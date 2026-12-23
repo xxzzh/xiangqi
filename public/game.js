@@ -1,4 +1,4 @@
-// SVG board adapted from vinybnb/xiangqi (MIT).
+// SVG board adapted from vinybnb/xiangqi (MIT), enhanced with file coordinates and tactical arrows.
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 // Board dimensions
@@ -6,11 +6,21 @@ const COLS = 9;
 const ROWS = 10;
 const CELL = 56;
 const MARGIN_X = 32;
-const MARGIN_Y = 30;
+const MARGIN_Y = 50;
+const BOARD_WIDTH = 512;
+const BOARD_HEIGHT = 604;
 const PIECE_R = 24;
+const RED_FILES = ['九', '八', '七', '六', '五', '四', '三', '二', '一'];
+const BLACK_FILES = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
 class XiangqiBoard extends XiangqiRules {
-  constructor() { super(); this.flipped=false; this.svgEl=document.getElementById("board-svg"); this.drawBoard(); this.drawPieces(); }
+  constructor() {
+    super();
+    this.flipped = false;
+    this.svgEl = document.getElementById('board-svg');
+    this.drawBoard();
+    this.drawPieces();
+  }
   viewCol(col) { return this.flipped ? (8 - col) : col; }
   viewRow(row) { return this.flipped ? (9 - row) : row; }
   viewX(col) { return MARGIN_X + this.viewCol(col) * CELL; }
@@ -18,39 +28,66 @@ class XiangqiBoard extends XiangqiRules {
 
   drawBoard() {
     const svg = this.svgEl;
+    svg.setAttribute('viewBox', `0 0 ${BOARD_WIDTH} ${BOARD_HEIGHT}`);
     svg.innerHTML = '';
 
     // Background
-    const bg = this.createSVG('rect', {
-      x: 0, y: 0, width: 512, height: 564,
+    svg.appendChild(this.createSVG('rect', {
+      x: 0, y: 0, width: BOARD_WIDTH, height: BOARD_HEIGHT,
       fill: '#f5e6c8',
       rx: 12
+    }));
+
+    // File coordinates along top & bottom edges (always match standard Chinese notation)
+    const coordGroup = this.createSVG('g', {
+      'font-family': "'Noto Serif SC', 'Microsoft YaHei', serif",
+      'font-size': '12',
+      'font-weight': '600',
+      'text-anchor': 'middle',
+      'pointer-events': 'none'
     });
-    svg.appendChild(bg);
+    const topY = 23;
+    const bottomY = BOARD_HEIGHT - 12;
+    for (let c = 0; c < COLS; c++) {
+      const x = this.viewX(c);
+      const redText = this.createSVG('text', {
+        x, y: this.flipped ? topY : bottomY,
+        fill: '#a54033',
+        opacity: 0.85
+      });
+      redText.textContent = RED_FILES[c];
+      coordGroup.appendChild(redText);
+
+      const blackText = this.createSVG('text', {
+        x, y: this.flipped ? bottomY : topY,
+        fill: '#4c5f58',
+        opacity: 0.85
+      });
+      blackText.textContent = BLACK_FILES[c];
+      coordGroup.appendChild(blackText);
+    }
+    svg.appendChild(coordGroup);
 
     // Outer border
-    const border = this.createSVG('rect', {
+    svg.appendChild(this.createSVG('rect', {
       x: MARGIN_X - 16, y: MARGIN_Y - 14,
       width: CELL * 8 + 32, height: CELL * 9 + 28,
       fill: 'none', stroke: '#6b4f2f', 'stroke-width': 3,
       rx: 4
-    });
-    svg.appendChild(border);
+    }));
 
     // Inner border
-    const inner = this.createSVG('rect', {
+    svg.appendChild(this.createSVG('rect', {
       x: MARGIN_X - 10, y: MARGIN_Y - 8,
       width: CELL * 8 + 20, height: CELL * 9 + 16,
       fill: 'none', stroke: '#6b4f2f', 'stroke-width': 1.5,
       rx: 2
-    });
-    svg.appendChild(inner);
+    }));
 
-    // Lines group
+    // Grid lines
     const linesGroup = this.createSVG('g', { stroke: '#6b4f2f', 'stroke-width': 1.2 });
     svg.appendChild(linesGroup);
 
-    // Horizontal lines
     for (let r = 0; r < ROWS; r++) {
       linesGroup.appendChild(this.createSVG('line', {
         x1: MARGIN_X, y1: MARGIN_Y + r * CELL,
@@ -58,21 +95,17 @@ class XiangqiBoard extends XiangqiRules {
       }));
     }
 
-    // Vertical lines (split at river)
     for (let c = 0; c < COLS; c++) {
       if (c === 0 || c === 8) {
-        // Edge lines go full height
         linesGroup.appendChild(this.createSVG('line', {
           x1: MARGIN_X + c * CELL, y1: MARGIN_Y,
           x2: MARGIN_X + c * CELL, y2: MARGIN_Y + 9 * CELL
         }));
       } else {
-        // Top half
         linesGroup.appendChild(this.createSVG('line', {
           x1: MARGIN_X + c * CELL, y1: MARGIN_Y,
           x2: MARGIN_X + c * CELL, y2: MARGIN_Y + 4 * CELL
         }));
-        // Bottom half
         linesGroup.appendChild(this.createSVG('line', {
           x1: MARGIN_X + c * CELL, y1: MARGIN_Y + 5 * CELL,
           x2: MARGIN_X + c * CELL, y2: MARGIN_Y + 9 * CELL
@@ -80,68 +113,41 @@ class XiangqiBoard extends XiangqiRules {
       }
     }
 
-    // Palace diagonals - top (green/black side)
-    linesGroup.appendChild(this.createSVG('line', {
-      x1: MARGIN_X + 3 * CELL, y1: MARGIN_Y,
-      x2: MARGIN_X + 5 * CELL, y2: MARGIN_Y + 2 * CELL
-    }));
-    linesGroup.appendChild(this.createSVG('line', {
-      x1: MARGIN_X + 5 * CELL, y1: MARGIN_Y,
-      x2: MARGIN_X + 3 * CELL, y2: MARGIN_Y + 2 * CELL
-    }));
+    // Palace diagonals - top & bottom
+    linesGroup.appendChild(this.createSVG('line', { x1: MARGIN_X + 3 * CELL, y1: MARGIN_Y, x2: MARGIN_X + 5 * CELL, y2: MARGIN_Y + 2 * CELL }));
+    linesGroup.appendChild(this.createSVG('line', { x1: MARGIN_X + 5 * CELL, y1: MARGIN_Y, x2: MARGIN_X + 3 * CELL, y2: MARGIN_Y + 2 * CELL }));
+    linesGroup.appendChild(this.createSVG('line', { x1: MARGIN_X + 3 * CELL, y1: MARGIN_Y + 7 * CELL, x2: MARGIN_X + 5 * CELL, y2: MARGIN_Y + 9 * CELL }));
+    linesGroup.appendChild(this.createSVG('line', { x1: MARGIN_X + 5 * CELL, y1: MARGIN_Y + 7 * CELL, x2: MARGIN_X + 3 * CELL, y2: MARGIN_Y + 9 * CELL }));
 
-    // Palace diagonals - bottom (red side)
-    linesGroup.appendChild(this.createSVG('line', {
-      x1: MARGIN_X + 3 * CELL, y1: MARGIN_Y + 7 * CELL,
-      x2: MARGIN_X + 5 * CELL, y2: MARGIN_Y + 9 * CELL
-    }));
-    linesGroup.appendChild(this.createSVG('line', {
-      x1: MARGIN_X + 5 * CELL, y1: MARGIN_Y + 7 * CELL,
-      x2: MARGIN_X + 3 * CELL, y2: MARGIN_Y + 9 * CELL
-    }));
-
-    // River text
+    // River banner
     const riverY = MARGIN_Y + 4.5 * CELL;
-    const riverBg = this.createSVG('rect', {
+    svg.appendChild(this.createSVG('rect', {
       x: MARGIN_X + CELL * 0.5, y: riverY - 16,
       width: CELL * 7, height: 32,
       fill: '#f5e6c8', opacity: 0.9
-    });
-    svg.appendChild(riverBg);
+    }));
 
-    // When flipped, swap the river text positions
     const leftText = this.flipped ? '漢界' : '楚河';
     const rightText = this.flipped ? '楚河' : '漢界';
+    for (const [offset, label] of [[2, leftText], [6, rightText]]) {
+      const riverText = this.createSVG('text', {
+        x: MARGIN_X + CELL * offset, y: riverY + 6,
+        'font-family': "'Noto Serif SC', serif",
+        'font-size': '22',
+        'font-weight': '600',
+        fill: '#8b7355',
+        'text-anchor': 'middle',
+        'letter-spacing': '12'
+      });
+      riverText.textContent = label;
+      svg.appendChild(riverText);
+    }
 
-    const riverText1 = this.createSVG('text', {
-      x: MARGIN_X + CELL * 2, y: riverY + 6,
-      'font-family': "'Noto Serif SC', serif",
-      'font-size': '22',
-      'font-weight': '600',
-      fill: '#8b7355',
-      'text-anchor': 'middle',
-      'letter-spacing': '12'
-    });
-    riverText1.textContent = leftText;
-    svg.appendChild(riverText1);
-
-    const riverText2 = this.createSVG('text', {
-      x: MARGIN_X + CELL * 6, y: riverY + 6,
-      'font-family': "'Noto Serif SC', serif",
-      'font-size': '22',
-      'font-weight': '600',
-      fill: '#8b7355',
-      'text-anchor': 'middle',
-      'letter-spacing': '12'
-    });
-    riverText2.textContent = rightText;
-    svg.appendChild(riverText2);
-
-    // Position markers (small crosses at cannon and pawn positions)
+    // Position markers
     const markerPositions = [
-      [2, 1], [2, 7], [7, 1], [7, 7], // cannons
-      [3, 0], [3, 2], [3, 4], [3, 6], [3, 8], // green pawns
-      [6, 0], [6, 2], [6, 4], [6, 6], [6, 8], // red pawns
+      [2, 1], [2, 7], [7, 1], [7, 7],
+      [3, 0], [3, 2], [3, 4], [3, 6], [3, 8],
+      [6, 0], [6, 2], [6, 4], [6, 6], [6, 8]
     ];
     const markersGroup = this.createSVG('g', { stroke: '#8b7355', 'stroke-width': 1 });
     svg.appendChild(markersGroup);
@@ -149,54 +155,27 @@ class XiangqiBoard extends XiangqiRules {
       this.drawPositionMarker(markersGroup, this.viewCol(c), this.viewRow(r));
     }
 
-    // Highlight and arrow layers
+    // Layers
     this.highlightGroup = this.createSVG('g', { id: 'highlights' });
     svg.appendChild(this.highlightGroup);
 
     this.arrowGroup = this.createSVG('g', { id: 'arrows' });
     svg.appendChild(this.arrowGroup);
 
-    // Arrow marker definitions — colors set dynamically per arrow
+    // Arrowhead markers
     const defs = this.createSVG('defs', {});
-
-    // Red arrowheads
-    const markerRedBest = this.createSVG('marker', {
-      id: 'arrowhead-red-best', markerWidth: 6, markerHeight: 5,
-      refX: 5, refY: 2.5, orient: 'auto'
-    });
-    markerRedBest.appendChild(this.createSVG('polygon', {
-      points: '0 0, 6 2.5, 0 5', fill: 'rgba(220, 50, 40, 0.9)'
-    }));
-    defs.appendChild(markerRedBest);
-
-    const markerRedAlt = this.createSVG('marker', {
-      id: 'arrowhead-red-alt', markerWidth: 6, markerHeight: 5,
-      refX: 5, refY: 2.5, orient: 'auto'
-    });
-    markerRedAlt.appendChild(this.createSVG('polygon', {
-      points: '0 0, 6 2.5, 0 5', fill: 'rgba(220, 50, 40, 0.55)'
-    }));
-    defs.appendChild(markerRedAlt);
-
-    // Green arrowheads
-    const markerGreenBest = this.createSVG('marker', {
-      id: 'arrowhead-green-best', markerWidth: 6, markerHeight: 5,
-      refX: 5, refY: 2.5, orient: 'auto'
-    });
-    markerGreenBest.appendChild(this.createSVG('polygon', {
-      points: '0 0, 6 2.5, 0 5', fill: 'rgba(38, 77, 70, 0.9)'
-    }));
-    defs.appendChild(markerGreenBest);
-
-    const markerGreenAlt = this.createSVG('marker', {
-      id: 'arrowhead-green-alt', markerWidth: 6, markerHeight: 5,
-      refX: 5, refY: 2.5, orient: 'auto'
-    });
-    markerGreenAlt.appendChild(this.createSVG('polygon', {
-      points: '0 0, 6 2.5, 0 5', fill: 'rgba(38, 77, 70, 0.55)'
-    }));
-    defs.appendChild(markerGreenAlt);
-
+    const markers = [
+      ['arrowhead-red-best', 'rgba(220, 50, 40, 0.9)'],
+      ['arrowhead-red-alt', 'rgba(220, 50, 40, 0.55)'],
+      ['arrowhead-green-best', 'rgba(38, 77, 70, 0.9)'],
+      ['arrowhead-green-alt', 'rgba(38, 77, 70, 0.55)'],
+      ['arrowhead-preview', 'rgba(185, 145, 83, 0.92)']
+    ];
+    for (const [id, fill] of markers) {
+      const marker = this.createSVG('marker', { id, markerWidth: 6, markerHeight: 5, refX: 5, refY: 2.5, orient: 'auto' });
+      marker.appendChild(this.createSVG('polygon', { points: '0 0, 6 2.5, 0 5', fill }));
+      defs.appendChild(marker);
+    }
     svg.appendChild(defs);
 
     // Pieces layer
@@ -207,40 +186,21 @@ class XiangqiBoard extends XiangqiRules {
   drawPositionMarker(parent, col, row) {
     const cx = MARGIN_X + col * CELL;
     const cy = MARGIN_Y + row * CELL;
-    const s = 5;
-    const g = 3;
-
+    const s = 5, g = 3;
     const drawL = (px, py, dx, dy) => {
-      // horizontal part
-      parent.appendChild(this.createSVG('line', {
-        x1: px, y1: py, x2: px + dx * s, y2: py
-      }));
-      // vertical part
-      parent.appendChild(this.createSVG('line', {
-        x1: px, y1: py, x2: px, y2: py + dy * s
-      }));
+      parent.appendChild(this.createSVG('line', { x1: px, y1: py, x2: px + dx * s, y2: py }));
+      parent.appendChild(this.createSVG('line', { x1: px, y1: py, x2: px, y2: py + dy * s }));
     };
-
-    if (col > 0) {
-      drawL(cx - g, cy - g, -1, -1);
-      drawL(cx - g, cy + g, -1, 1);
-    }
-    if (col < 8) {
-      drawL(cx + g, cy - g, 1, -1);
-      drawL(cx + g, cy + g, 1, 1);
-    }
+    if (col > 0) { drawL(cx - g, cy - g, -1, -1); drawL(cx - g, cy + g, -1, 1); }
+    if (col < 8) { drawL(cx + g, cy - g, 1, -1); drawL(cx + g, cy + g, 1, 1); }
   }
 
-  // ===== PIECE RENDERING =====
   drawPieces() {
     this.piecesGroup.innerHTML = '';
-
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
         const piece = this.board[r][c];
-        if (piece) {
-          this.drawPiece(c, r, piece);
-        }
+        if (piece) this.drawPiece(c, r, piece);
       }
     }
   }
@@ -261,30 +221,10 @@ class XiangqiBoard extends XiangqiRules {
       transform: `translate(${cx}, ${cy})`
     });
 
-    // Shadow
-    g.appendChild(this.createSVG('circle', {
-      cx: 1, cy: 2, r: PIECE_R,
-      fill: 'rgba(0,0,0,0.15)'
-    }));
+    g.appendChild(this.createSVG('circle', { cx: 1, cy: 2, r: PIECE_R, fill: 'rgba(0,0,0,0.15)' }));
+    g.appendChild(this.createSVG('circle', { cx: 0, cy: 0, r: PIECE_R, fill: bgColor, stroke: borderColor, 'stroke-width': 2 }));
+    g.appendChild(this.createSVG('circle', { cx: 0, cy: 0, r: PIECE_R - 4, fill: 'none', stroke: borderColor, 'stroke-width': 1, opacity: 0.5 }));
 
-    // Outer ring
-    g.appendChild(this.createSVG('circle', {
-      cx: 0, cy: 0, r: PIECE_R,
-      fill: bgColor,
-      stroke: borderColor,
-      'stroke-width': 2
-    }));
-
-    // Inner ring
-    g.appendChild(this.createSVG('circle', {
-      cx: 0, cy: 0, r: PIECE_R - 4,
-      fill: 'none',
-      stroke: borderColor,
-      'stroke-width': 1,
-      opacity: 0.5
-    }));
-
-    // Chinese character
     const text = this.createSVG('text', {
       x: 0, y: 7,
       'font-family': "'Noto Serif SC', serif",
@@ -296,7 +236,6 @@ class XiangqiBoard extends XiangqiRules {
     });
     text.textContent = PIECE_CHARS[piece];
     g.appendChild(text);
-
     this.piecesGroup.appendChild(g);
   }
 
@@ -314,117 +253,116 @@ class XiangqiBoard extends XiangqiRules {
 
   drawHighlights() {
     this.highlightGroup.innerHTML = '';
+    if (!this.selectedSquare) return;
 
-    // Selected square highlight
     const [sr, sc] = this.selectedSquare;
-    const selCx = this.viewX(sc);
-    const selCy = this.viewY(sr);
     this.highlightGroup.appendChild(this.createSVG('circle', {
-      cx: selCx, cy: selCy, r: PIECE_R + 3,
-      fill: 'none',
-      stroke: '#d4a04a',
-      'stroke-width': 3,
-      opacity: 0.9
+      cx: this.viewX(sc), cy: this.viewY(sr), r: PIECE_R + 3,
+      fill: 'none', stroke: '#d4a04a', 'stroke-width': 3, opacity: 0.9
     }));
 
-    // Valid move highlights
     for (const [r, c] of this.validMoves) {
       const cx = this.viewX(c);
       const cy = this.viewY(r);
-
       if (this.board[r][c]) {
-        // Capture highlight - red ring
         this.highlightGroup.appendChild(this.createSVG('circle', {
           cx, cy, r: PIECE_R + 3,
-          fill: 'none',
-          stroke: '#e74c3c',
-          'stroke-width': 3,
-          'stroke-dasharray': '6,3',
-          opacity: 0.8
+          fill: 'none', stroke: '#e74c3c', 'stroke-width': 3, 'stroke-dasharray': '6,3', opacity: 0.85
         }));
       } else {
-        // Move dot
         this.highlightGroup.appendChild(this.createSVG('circle', {
-          cx, cy, r: 6,
-          fill: 'rgba(212, 160, 74, 0.5)'
+          cx, cy, r: 6, fill: 'rgba(212, 160, 74, 0.55)'
         }));
       }
     }
   }
 
-  drawLastMoveHighlight(fromR, fromC, toR, toC) {
-    // Clear old arrows first
-    this.arrowGroup.innerHTML = '';
+  drawCheckHighlight(side) {
+    const target = side === 'w' ? 'K' : 'k';
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        if (this.board[r][c] === target) {
+          this.highlightGroup.appendChild(this.createSVG('circle', {
+            cx: this.viewX(c), cy: this.viewY(r), r: PIECE_R + 5,
+            fill: 'rgba(220, 50, 40, 0.14)',
+            stroke: '#d63b2f',
+            'stroke-width': 2.5
+          }));
+          return;
+        }
+      }
+    }
+  }
 
+  drawLastMoveHighlight(fromR, fromC, toR, toC) {
     const fromCx = this.viewX(fromC);
     const fromCy = this.viewY(fromR);
     const toCx = this.viewX(toC);
     const toCy = this.viewY(toR);
 
-    // From square
     this.highlightGroup.appendChild(this.createSVG('rect', {
       x: fromCx - CELL / 2 + 2, y: fromCy - CELL / 2 + 2,
       width: CELL - 4, height: CELL - 4,
-      fill: 'rgba(212, 160, 74, 0.15)',
-      stroke: 'rgba(212, 160, 74, 0.3)',
-      'stroke-width': 1.5,
-      rx: 4
+      fill: 'rgba(212, 160, 74, 0.16)',
+      stroke: 'rgba(212, 160, 74, 0.35)',
+      'stroke-width': 1.5, rx: 4
     }));
 
-    // To square
     this.highlightGroup.appendChild(this.createSVG('rect', {
       x: toCx - CELL / 2 + 2, y: toCy - CELL / 2 + 2,
       width: CELL - 4, height: CELL - 4,
-      fill: 'rgba(212, 160, 74, 0.2)',
-      stroke: 'rgba(212, 160, 74, 0.5)',
-      'stroke-width': 1.5,
-      rx: 4
+      fill: 'rgba(212, 160, 74, 0.24)',
+      stroke: 'rgba(212, 160, 74, 0.58)',
+      'stroke-width': 1.5, rx: 4
     }));
   }
 
-  drawArrow(uciMove, isBest) {
+  drawArrow(uciMove, isBest, variant = 'normal') {
     if (!uciMove || uciMove.length < 4) return;
     const cols = 'abcdefghi';
     const fromC = cols.indexOf(uciMove[0]);
-    const fromR = 9 - parseInt(uciMove[1]);
+    const fromR = 9 - parseInt(uciMove[1], 10);
     const toC = cols.indexOf(uciMove[2]);
-    const toR = 9 - parseInt(uciMove[3]);
+    const toR = 9 - parseInt(uciMove[3], 10);
 
     const x1 = this.viewX(fromC);
     const y1 = this.viewY(fromR);
     const x2 = this.viewX(toC);
     const y2 = this.viewY(toR);
 
-    // Shorten the line — keep arrows close to pieces
     const dx = x2 - x1;
     const dy = y2 - y1;
     const len = Math.sqrt(dx * dx + dy * dy);
-    const shortenStart = PIECE_R - 2;
-    const shortenEnd = PIECE_R - 2;
+    if (!len) return;
+    const shorten = PIECE_R - 2;
 
-    const sx = x1 + (dx / len) * shortenStart;
-    const sy = y1 + (dy / len) * shortenStart;
-    const ex = x2 - (dx / len) * shortenEnd;
-    const ey = y2 - (dy / len) * shortenEnd;
+    const sx = x1 + (dx / len) * shorten;
+    const sy = y1 + (dy / len) * shorten;
+    const ex = x2 - (dx / len) * shorten;
+    const ey = y2 - (dy / len) * shorten;
 
-    // Color based on whose turn it is (analysis is for current player)
-    const isRedTurn = this.turn === 'w';
-    const sideColor = isRedTurn ? 'red' : 'green';
-    const bestColor = isRedTurn ? 'rgba(220, 50, 40, 0.9)' : 'rgba(38, 77, 70, 0.9)';
-    const altColor = isRedTurn ? 'rgba(220, 50, 40, 0.5)' : 'rgba(38, 77, 70, 0.5)';
-    const markerId = `arrowhead-${sideColor}-${isBest ? 'best' : 'alt'}`;
+    let stroke, markerId;
+    if (variant === 'preview') {
+      stroke = 'rgba(185, 145, 83, 0.92)';
+      markerId = 'arrowhead-preview';
+    } else {
+      const isRedTurn = this.turn === 'w';
+      const sideColor = isRedTurn ? 'red' : 'green';
+      const bestColor = isRedTurn ? 'rgba(220, 50, 40, 0.9)' : 'rgba(38, 77, 70, 0.9)';
+      const altColor = isRedTurn ? 'rgba(220, 50, 40, 0.5)' : 'rgba(38, 77, 70, 0.5)';
+      stroke = isBest ? bestColor : altColor;
+      markerId = `arrowhead-${sideColor}-${isBest ? 'best' : 'alt'}`;
+    }
 
-    const arrow = this.createSVG('line', {
+    this.arrowGroup.appendChild(this.createSVG('line', {
       x1: sx, y1: sy, x2: ex, y2: ey,
-      stroke: isBest ? bestColor : altColor,
-      'stroke-width': isBest ? 7 : 5,
+      stroke,
+      'stroke-width': isBest || variant === 'preview' ? 7 : 5,
       'stroke-linecap': 'round',
       'marker-end': `url(#${markerId})`,
-      class: isBest ? 'best-arrow' : 'temp-arrow',
+      class: variant === 'preview' ? 'preview-arrow' : isBest ? 'best-arrow' : 'temp-arrow',
       opacity: 1
-    });
-
-    this.arrowGroup.appendChild(arrow);
+    }));
   }
 
   createSVG(tag, attrs) {

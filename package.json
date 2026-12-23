@@ -8,6 +8,8 @@
     "electron": "electron .",
     "build": "electron-builder --mac",
     "test": "node --test --test-concurrency=1 tests/*.test.js",
+    "test:unit": "node --test --test-concurrency=1 tests/rules.test.js tests/study.test.js tests/lessons.test.js tests/drills.test.js tests/trainer.test.js tests/server.test.js",
+    "test:engine": "node --test --test-concurrency=1 tests/engine.test.js",
     "build:portable": "node scripts/build-portable.cjs",
     "test:portable": "node scripts/smoke-portable.cjs"
   },

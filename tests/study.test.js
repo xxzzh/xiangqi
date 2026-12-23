@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {XiangqiRules,START_FEN}=require('../public/rules');
-const {moveFacts,moveAssessment,createStudyEntry,validateStudyEntry,addStudyEntry}=require('../public/study');
+const {moveFacts,moveAssessment,evaluateMistakeAttempt,pickSparringMove,summarizeGameReview,createStudyEntry,validateStudyEntry,addStudyEntry}=require('../public/study');
 
 test('move explanations identify a real capture and a legal recapture without claiming a free gain',()=>{
   const facts=moveFacts(START_FEN,'b2b9').join('');
@@ -19,7 +19,46 @@ test('assessment uses the moving side and never grades incomplete searches as an
   assert.equal(moveAssessment(red,before,after).loss,220);assert.equal(moveAssessment(red,before,{...after,done:false}).collect,false);
   assert.equal(moveAssessment(black,{...before,value:-20},{...after,value:200}).loss,220);
   assert.equal(moveAssessment(red,{...before,bestMove:red.uci},after).label,'引擎首选');
-  assert.equal(moveAssessment(red,before,{value:-4,type:'mate',done:true}).collect,false);
+  const blundered=moveAssessment(red,before,{value:-4,type:'mate',done:true});
+  assert.equal(blundered.label,'走出被杀');assert.equal(blundered.collect,true);assert.equal(blundered.reason,'blundered-mate');
+  const missed=moveAssessment(red,{value:3,type:'mate',done:true,bestMove:'h2e2'},{value:120,type:'cp',done:true});
+  assert.equal(missed.label,'漏看杀棋');assert.equal(missed.collect,true);assert.equal(missed.reason,'missed-mate');
+  assert.equal(moveAssessment(red,{value:-3,type:'mate',done:true,bestMove:'h2e2'},{value:-2,type:'mate',done:true}).collect,false);
+});
+test('mistake attempt evaluator distinguishes passing retries from repeated blunders',()=>{
+  const g=new XiangqiRules();const bad=g.play('b0c2');
+  const entry=createStudyEntry({rootFen:START_FEN,history:[{...bad,source:'human'}],evaluations:[{value:20,type:'cp',done:true,bestMove:'h2e2'},{value:-200,type:'cp',done:true}]},0);
+  assert.equal(evaluateMistakeAttempt(entry,'h2e2',null).passed,true);
+  assert.equal(evaluateMistakeAttempt(entry,'b0c2',null).status,'retry');
+  assert.equal(evaluateMistakeAttempt(entry,'c3c4',{value:5,type:'cp',done:true}).passed,true);
+  assert.equal(evaluateMistakeAttempt(entry,'c3c4',{value:-180,type:'cp',done:true}).passed,false);
+});
+test('sparring move picker honors difficulty tiers without walking into instant mate',()=>{
+  const lines=[
+    {multipv:1,scoreType:'cp',score:120,pv:['h2e2']},
+    {multipv:2,scoreType:'cp',score:90,pv:['b0c2']},
+    {multipv:3,scoreType:'cp',score:10,pv:['c3c4']},
+    {multipv:4,scoreType:'cp',score:-40,pv:['g0e2']},
+    {multipv:5,scoreType:'mate',score:-2,pv:['a0a1']}
+  ];
+  assert.equal(pickSparringMove(lines,'h2e2','master',()=>0.5),'h2e2');
+  const novicePick=pickSparringMove(lines,'h2e2','novice',()=>0.5);
+  assert(['c3c4','g0e2'].includes(novicePick));assert.notEqual(novicePick,'a0a1');
+  assert.equal(pickSparringMove(lines,'h2e2','casual',()=>0.1),'b0c2');
+});
+test('game review summary calculates accuracy and ranks turning points',()=>{
+  const g=new XiangqiRules();
+  const m1={...g.play('h2e2'),source:'human'}, m2={...g.play('h9g7'),source:'engine'}, m3={...g.play('b0c2'),source:'human'};
+  const evals=[
+    {value:20,type:'cp',done:true,bestMove:'h2e2'},
+    {value:25,type:'cp',done:true,bestMove:'h9g7'},
+    {value:30,type:'cp',done:true,bestMove:'h0g2'},
+    {value:-210,type:'cp',done:true,bestMove:'a9a8'}
+  ];
+  const summary=summarizeGameReview([m1,m2,m3],evals);
+  assert.equal(summary.analyzedCount,3);
+  assert.equal(summary.stats.w.best,1);assert.equal(summary.stats.w.mistake,1);
+  assert.equal(summary.turningPoints[0].ply,3);assert.equal(summary.turningPoints[0].loss,240);
 });
 test('manual bookmarks work without analysis; invalid saved histories are rejected',()=>{
   const g=new XiangqiRules();const session={rootFen:START_FEN,history:[{...g.play('h2e2'),source:'human'}],evaluations:[]};
