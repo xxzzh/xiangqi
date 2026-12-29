@@ -1,6 +1,6 @@
 {
   "name": "xiangqi",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Chinese Chess Study Room with Pikafish AI Sparring, Exhaustive Tree Benchmark, AI Arena, Vision Board Recognition, Physical Camera Coach & LAN Mobile Access",
   "main": "server.js",
   "scripts": {

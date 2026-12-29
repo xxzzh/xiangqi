@@ -2,13 +2,13 @@
 
 面向自学涨棋与内部棋路测评的本地中国象棋训练系统：集成 **变招树穷尽测评器、本地 AI 自动对弈台、截图/拍照识盘转 FEN、实体木棋盘摄像头语音陪练、手机局域网安全联动与移动端 PWA、多分支变着树阅读器（.xqf / 多变着 PGN）、经典名局「🎯 猜大师」、个人开局武器库（SM-2 遗忘曲线）、36 道杀法/中盘战术题 +「⚡ 3 分钟战术冲刺」、梯度 AI 陪练、自由摆棋、实用残局与本地持久化**。
 
-当前版本 **v1.6.0**，提供 Windows 免安装整合包，下载与版本说明见 [Releases](https://github.com/xxzzh/xiangqi/releases)。
+当前版本 **v1.6.1**，提供 Windows 免安装整合包，下载与版本说明见 [Releases](https://github.com/xxzzh/xiangqi/releases)。
 
 ![象棋研习室界面预览](docs/windows-portable-v1.2.0.png)
 
 ## 首次安装（Windows）
 
-普通用户请选择 **[xiangqi-study-v1.6.0-windows-x64.zip](https://github.com/xxzzh/xiangqi/releases/download/v1.6.0/xiangqi-study-v1.6.0-windows-x64.zip)**，不要选 GitHub 自动生成的 Source code。
+普通用户请选择 **[xiangqi-study-v1.6.1-windows-x64.zip](https://github.com/xxzzh/xiangqi/releases/download/v1.6.1/xiangqi-study-v1.6.1-windows-x64.zip)**，不要选 GitHub 自动生成的 Source code。
 
 1. 将整个 ZIP 解压到“文档”、桌面等自己有写入权限的位置。
 2. 双击 **`启动研习室.cmd`**，浏览器会自动打开本地棋盘。
@@ -91,14 +91,14 @@ npm.cmd run test:unit
 # 仅跑真实皮卡鱼引擎集成测试
 npm.cmd run test:engine
 
-# 运行全量自动化测试（75 项）
+# 运行全量自动化测试（76 项）
 npm.cmd test
 
 # 构建 Windows x64 免安装整合包（输出到 dist/）
 npm.cmd run build:portable
 
 # 对实际产出的 ZIP 做无 Node/npm 隔离冒烟验收
-npm.cmd run test:portable -- dist/xiangqi-study-v1.6.0-windows-x64.zip
+npm.cmd run test:portable -- dist/xiangqi-study-v1.6.1-windows-x64.zip
 ```
 
 可用环境变量 `ENGINE_PATH`、`NNUE_PATH` 与 `STUDY_DATA_PATH` 自定义路径。服务仅监听 `127.0.0.1`，所有接口与 WebSocket 均启用同源校验。
