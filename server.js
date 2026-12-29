@@ -4,6 +4,7 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 const http = require('node:http');
 const fs = require('node:fs');
+const os = require('node:os');
 const { createHash } = require('node:crypto');
 const version = require('./package.json').version;
 const instanceId = createHash('sha256').update(fs.realpathSync(__dirname).replace(/[\\/]+$/, '').toLowerCase()).digest('hex').slice(0, 16);
@@ -237,12 +238,39 @@ function writeStudyData(payload, filePath = STUDY_DATA_PATH) {
   fs.renameSync(tempPath, filePath);
   return clean;
 }
+function getLanAddresses() {
+  const result = [];
+  const nets = os.networkInterfaces();
+  for (const list of Object.values(nets || {})) {
+    for (const info of list || []) {
+      if (info && info.family === 'IPv4' && !info.internal && !result.includes(info.address)) {
+        result.push(info.address);
+      }
+    }
+  }
+  return result.sort();
+}
+function resolveBindHost(overrideHost) {
+  if (overrideHost) return overrideHost;
+  if (process.env.HOST) return process.env.HOST;
+  if (process.argv.includes('--lan') || process.env.LAN_MODE === '1') return '0.0.0.0';
+  return '127.0.0.1';
+}
+let boundHost = resolveBindHost();
 function isSameOrigin(req) {
-  return !req.headers.origin || req.headers.origin === `http://${req.headers.host}`;
+  if (!req.headers.origin) return true;
+  return req.headers.origin === `http://${req.headers.host}` || req.headers.origin === `https://${req.headers.host}`;
 }
 const app = express(); app.disable('x-powered-by');
 app.use(express.json({ limit: '512kb' }));
-app.get('/api/health', (_req,res) => res.json({ app: 'xiangqi-study', ok: true, version, instanceId, engineInstalled: fs.existsSync(ENGINE_PATH) && fs.existsSync(NNUE_PATH) }));
+app.get('/api/health', (_req,res) => res.json({ app: 'xiangqi-study', ok: true, version, instanceId, engineInstalled: fs.existsSync(ENGINE_PATH) && fs.existsSync(NNUE_PATH), lanEnabled: boundHost === '0.0.0.0' || boundHost === '::' }));
+app.get('/api/network-info', (req, res) => {
+  if (!isSameOrigin(req)) return res.status(403).json({ ok: false, message: '拒绝跨站请求' });
+  const actualPort = server.address()?.port || Number(process.env.PORT || 3000);
+  const lanEnabled = boundHost === '0.0.0.0' || boundHost === '::';
+  const lanUrls = lanEnabled ? getLanAddresses().map(ip => `http://${ip}:${actualPort}`) : [];
+  res.json({ ok: true, host: boundHost, port: actualPort, lanEnabled, localUrl: `http://127.0.0.1:${actualPort}`, lanUrls });
+});
 app.get('/api/study-data', (req, res) => {
   if (!isSameOrigin(req)) return res.status(403).json({ ok: false, message: '拒绝跨站请求' });
   res.json({ ok: true, data: readStudyData() });
@@ -275,14 +303,22 @@ wss.on('connection', ws => {
   });
   ws.on('error', () => {}); ws.on('close', () => { engine.quit(); engines.delete(engine); });
 });
-async function startServer(port = Number(process.env.PORT || 3000)) {
+async function startServer(port = Number(process.env.PORT || 3000), host = resolveBindHost()) {
+  boundHost = host;
   return new Promise((resolve,reject) => {
     server.once('error',reject);
-    server.listen(port, '127.0.0.1', () => { const actual=server.address().port; console.log(`象棋研习室：http://127.0.0.1:${actual}`); resolve(actual); });
+    server.listen(port, host, () => {
+      const actual = server.address().port;
+      console.log(`象棋研习室：http://127.0.0.1:${actual}`);
+      if (host === '0.0.0.0' || host === '::') {
+        for (const ip of getLanAddresses()) console.log(`局域网手机访问：http://${ip}:${actual}`);
+      }
+      resolve(actual);
+    });
   });
 }
 function stopEngine() { for(const engine of engines) engine.quit(); }
 async function stopServer() { stopEngine(); for(const client of wss.clients) client.terminate(); await new Promise(resolve => server.close(resolve)); }
-module.exports = { startServer, stopServer, stopEngine, PikafishEngine, parseInfo, validateRequest, sanitizeStudyData, readStudyData, writeStudyData };
+module.exports = { startServer, stopServer, stopEngine, PikafishEngine, parseInfo, validateRequest, sanitizeStudyData, readStudyData, writeStudyData, getLanAddresses, resolveBindHost };
 if (require.main === module) startServer().catch(error => { console.error(error.message); process.exitCode=1; });
 for(const signal of ['SIGINT','SIGTERM']) process.on(signal,()=>{stopEngine();process.exit();});

@@ -1,4 +1,4 @@
-﻿param([switch]$NoBrowser, [ValidateRange(1024, 65525)][int]$Port = 3000)
+﻿param([switch]$NoBrowser, [switch]$Lan, [ValidateRange(1024, 65525)][int]$Port = 3000)
 $ErrorActionPreference = 'Stop'
 $xiangqiRoot = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\', '/')
 $xiangqiPortable = Test-Path -LiteralPath (Join-Path $xiangqiRoot 'portable.json')
@@ -7,7 +7,7 @@ $xiangqiRuntime = Join-Path $xiangqiRoot '.runtime'
 $xiangqiMutex = $null
 $xiangqiLockTaken = $false
 $xiangqiEnvironment = @{}
-$xiangqiEnvNames = @('PORT')
+$xiangqiEnvNames = @('PORT', 'LAN_MODE', 'HOST')
 if ($xiangqiPortable) { $xiangqiEnvNames += @('ENGINE_PATH', 'NNUE_PATH', 'PUBLIC_PATH', 'NODE_PATH', 'NODE_OPTIONS') }
 foreach ($xiangqiName in $xiangqiEnvNames) { $xiangqiEnvironment[$xiangqiName] = [Environment]::GetEnvironmentVariable($xiangqiName, 'Process'); [Environment]::SetEnvironmentVariable($xiangqiName, $null, 'Process') }
 try {
@@ -54,6 +54,7 @@ try {
             continue
         }
         $env:PORT = [string]$xiangqiCandidate
+        if ($Lan) { $env:LAN_MODE = '1' }
         $xiangqiServerArgument = '"' + (Join-Path $xiangqiRoot 'server.js') + '"'
         $xiangqiProcess = Start-Process -FilePath $xiangqiNode -ArgumentList $xiangqiServerArgument -WorkingDirectory $xiangqiRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $xiangqiRuntime 'server.log') -RedirectStandardError (Join-Path $xiangqiRuntime 'server-error.log') -PassThru
         $xiangqiProcess.Id | Set-Content -LiteralPath (Join-Path $xiangqiRuntime 'server.pid')
@@ -73,6 +74,12 @@ try {
     }
     if (-not $xiangqiUrl) { throw '附近端口均被占用，请关闭旧练习窗口后运行“停止研习室.cmd”，再重试。' }
     Write-Output "象棋研习室已启动：$xiangqiUrl"
+    if ($Lan) {
+        try {
+            $xiangqiNet = Invoke-RestMethod -Uri "$xiangqiUrl/api/network-info" -TimeoutSec 2
+            foreach ($xiangqiLanUrl in $xiangqiNet.lanUrls) { Write-Output "手机局域网访问：$xiangqiLanUrl" }
+        } catch { }
+    }
     if (-not $NoBrowser) { Start-Process $xiangqiUrl }
 } catch {
     Write-Host ("启动失败：" + $_.Exception.Message) -ForegroundColor Red

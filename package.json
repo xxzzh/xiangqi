@@ -1,12 +1,12 @@
 {
   "name": "xiangqi",
-  "version": "1.5.0",
-  "description": "Chinese Chess Study Room with Pikafish AI Sparring, XQF/PGN Variation Trees, Guess-the-Master, SM-2 Repertoire & Puzzle Rush",
+  "version": "1.6.0",
+  "description": "Chinese Chess Study Room with Pikafish AI Sparring, Exhaustive Tree Benchmark, AI Arena, Vision Board Recognition, Physical Camera Coach & LAN Mobile Access",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "test": "node --test --test-concurrency=1 tests/*.test.js",
-    "test:unit": "node --test --test-concurrency=1 tests/rules.test.js tests/study.test.js tests/lessons.test.js tests/drills.test.js tests/endgames.test.js tests/tree.test.js tests/repertoire.test.js tests/masters.test.js tests/trainer.test.js tests/server.test.js",
+    "test:unit": "node --test --test-concurrency=1 tests/rules.test.js tests/study.test.js tests/lessons.test.js tests/drills.test.js tests/endgames.test.js tests/tree.test.js tests/repertoire.test.js tests/masters.test.js tests/lab.test.js tests/trainer.test.js tests/server.test.js",
     "test:engine": "node --test --test-concurrency=1 tests/engine.test.js",
     "build:portable": "node scripts/build-portable.cjs",
     "test:portable": "node scripts/smoke-portable.cjs"

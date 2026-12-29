@@ -84,6 +84,11 @@ class XiangqiTrainer extends XiangqiBoard {
     this.guessState = null;
     this.masterProgress = {};
     this.guessSideChoice = 'w';
+    this.exploreSession = null;
+    this.lastExploreReport = null;
+    this.arenaState = null;
+    this.arenaTimer = null;
+    this.physicalCameraActive = false;
 
     this.loadCourseProgress();
     this.loadDrillProgress();
@@ -98,6 +103,7 @@ class XiangqiTrainer extends XiangqiBoard {
     this.populateBooks();
     this.bind();
     this.editor = typeof XiangqiEditor === 'function' ? new XiangqiEditor(this) : null;
+    this.vision = typeof XiangqiVisionController === 'function' ? new XiangqiVisionController(this) : null;
     this.render();
     this.connectEngine();
     this.syncStudyFromServer();
@@ -183,6 +189,41 @@ class XiangqiTrainer extends XiangqiBoard {
       else this.toggleUserArrow?.(start.r, start.c, end.r, end.c, color);
     });
     if ($('btn-editor')) $('btn-editor').onclick = () => this.editor?.open();
+    if ($('btn-lab')) {
+      $('btn-lab').onclick = () => {
+        $('lab-dialog')?.showModal();
+        this.vision?.redrawPhoto();
+        this.renderExploreUI();
+        this.renderArenaHistory();
+        this.refreshLanInfo();
+      };
+    }
+    if ($('lab-tabs')) {
+      $('lab-tabs').addEventListener('click', e => {
+        const tab = e.target.closest('[data-lab-tab]');
+        if (!tab) return;
+        const target = tab.dataset.labTab;
+        for (const btn of $('lab-tabs').querySelectorAll('[data-lab-tab]')) {
+          btn.classList.toggle('active', btn.dataset.labTab === target);
+        }
+        for (const pane of $('lab-dialog')?.querySelectorAll('[data-lab-pane]') || []) {
+          pane.hidden = pane.dataset.labPane !== target;
+        }
+        if (target === 'photo') this.vision?.redrawPhoto();
+        if (target === 'mobile') this.refreshLanInfo();
+      });
+    }
+    if ($('btn-explore-start')) $('btn-explore-start').onclick = () => this.startExploreTree();
+    if ($('btn-explore-stop')) $('btn-explore-stop').onclick = () => this.finishExploreTree(true);
+    if ($('btn-explore-load')) $('btn-explore-load').onclick = () => this.loadExploreIntoReader();
+    if ($('btn-explore-pgn')) $('btn-explore-pgn').onclick = () => this.exportExplorePGN();
+    if ($('btn-explore-json')) $('btn-explore-json').onclick = () => this.exportExploreJSON();
+    if ($('btn-arena-start')) $('btn-arena-start').onclick = () => this.startArena();
+    if ($('btn-arena-toggle')) $('btn-arena-toggle').onclick = () => this.toggleArenaPause();
+    if ($('btn-arena-takeover')) $('btn-arena-takeover').onclick = () => this.takeoverFromArena();
+    if ($('btn-arena-stop')) $('btn-arena-stop').onclick = () => this.stopArena();
+    if ($('btn-cam-detect-quick')) $('btn-cam-detect-quick').onclick = () => this.vision?.detectAndCommitStep();
+    if ($('btn-cam-stop-quick')) $('btn-cam-stop-quick').onclick = () => this.vision?.stopCamera();
     if ($('btn-repertoire')) $('btn-repertoire').onclick = () => { this.renderRepertoireDialog(); $('repertoire-dialog')?.showModal(); };
     if ($('btn-masters')) $('btn-masters').onclick = () => { this.renderMasterDialog(); $('master-dialog')?.showModal(); };
     if ($('btn-rush')) $('btn-rush').onclick = () => this.startRush();
@@ -462,7 +503,7 @@ class XiangqiTrainer extends XiangqiBoard {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) ||
           $('import-dialog')?.open || $('mistake-dialog')?.open || $('drill-dialog')?.open ||
           $('endgame-dialog')?.open || $('growth-dialog')?.open || $('editor-dialog')?.open ||
-          $('master-dialog')?.open || $('repertoire-dialog')?.open) return;
+          $('master-dialog')?.open || $('repertoire-dialog')?.open || $('lab-dialog')?.open) return;
       if (e.key === 'Escape' && this.preview) { e.preventDefault(); this.exitPreview(); return; }
       if (e.key === ' ' && this.demoMode) { e.preventDefault(); this.toggleDemoPlay(); return; }
       if (this.preview) {
@@ -477,6 +518,11 @@ class XiangqiTrainer extends XiangqiBoard {
 
   clearSpecialModes(keepTree = false) {
     if (this.rushState?.timer) clearInterval(this.rushState.timer);
+    clearTimeout(this.arenaTimer);
+    this.arenaTimer = null;
+    this.arenaState = null;
+    if (this.exploreSession && !this.exploreSession.finishedAt) this.exploreSession.stopped = true;
+    this.exploreSession = null;
     this.rushState = null;
     this.guessState = null;
     this.activeRepertoire = null;
@@ -584,6 +630,12 @@ class XiangqiTrainer extends XiangqiBoard {
         ? `正在自动回放本局 · 第 ${this.cursor} / ${this.history.length} 手`
         : `自动回放已暂停 · 第 ${this.cursor} / ${this.history.length} 手`;
     }
+    if (this.arenaState) {
+      const s = typeof summarizeArena === 'function' ? summarizeArena(this.arenaState) : { redWins: 0, blackWins: 0, draws: 0 };
+      return this.arenaState.over
+        ? `🤖 AI 自动对弈测评完成：红胜 ${s.redWins} · 黑胜 ${s.blackWins} · 和 ${s.draws}`
+        : `🤖 AI 自动对弈中（第 ${this.arenaState.currentGame}/${this.arenaState.totalGames} 局）· 红胜 ${s.redWins} 黑胜 ${s.blackWins} 和 ${s.draws}`;
+    }
     if (this.rushState) {
       return this.rushState.over
         ? `⚡ 3分钟战术冲刺结束 · 本局得分 ${this.rushState.score}（最高连击 ${this.rushState.bestRunStreak}）`
@@ -633,6 +685,8 @@ class XiangqiTrainer extends XiangqiBoard {
       return;
     }
     if (this.batchReview) { this.toast('正在全盘复盘，请稍候或先取消复盘。'); return; }
+    if (this.arenaState && !this.arenaState.over) { this.toast('AI 自动对弈进行中，可点右侧“暂停由我接管”。'); return; }
+    if (this.exploreSession && !this.exploreSession.finishedAt) { this.toast('变招穷尽测评运行中，请先停止或等待完成。'); return; }
     if (this.blunderStop) { this.toast('教练已暂停，请先在右侧选择退回重想或继续下。'); return; }
     if (this.gameOver || this.thinkStop || this.cursor !== this.history.length) return;
     if (this.rushState && (this.rushState.over || this.turn !== 'w')) return;
@@ -686,6 +740,9 @@ class XiangqiTrainer extends XiangqiBoard {
 
       const checked = this.isKingExposed(this.turn === 'w' ? 'K' : 'k');
       this.playSound(checked ? 'check' : move.captured ? 'capture' : 'move');
+      if (source === 'engine' && this.physicalCameraActive && this.vision) {
+        this.vision.announceAiMove(move, checked);
+      }
 
       if (this.courseId && !this.courseVariationId) {
         const autoState = this.courseState();
@@ -834,7 +891,8 @@ class XiangqiTrainer extends XiangqiBoard {
   }
 
   requestAnalysis() {
-    if (!this.engineReady || this.ws?.readyState !== WebSocket.OPEN || this.gameOver || this.batchReview || this.activeDrillId || this.rushState || this.activeRepertoire || this.demoPlaying) return;
+    if (!this.engineReady || this.ws?.readyState !== WebSocket.OPEN || this.gameOver || this.batchReview || this.activeDrillId || this.rushState || this.activeRepertoire || this.demoPlaying || (this.exploreSession && !this.exploreSession.finishedAt)) return;
+    if (this.arenaState && (this.arenaState.paused || this.arenaState.over)) return;
     const id = ++this.requestId;
     $('eval-depth').textContent = '正在计算当前局面…';
     $('engine-status').textContent = '● 皮卡鱼计算中';
@@ -843,11 +901,15 @@ class XiangqiTrainer extends XiangqiBoard {
       id,
       fen: this.rootFen,
       moves: this.history.slice(0, this.cursor).map(m => m.uci),
-      ms: this.ms
+      ms: this.arenaState ? Math.min(this.ms, 500) : this.ms
     }));
   }
 
   onAnalysis(msg) {
+    if (this.exploreSession && !this.exploreSession.finishedAt && msg.id === this.exploreSession.requestId) {
+      this.onExploreAnalysis(msg);
+      return;
+    }
     if (this.batchReview && msg.id === this.batchReview.requestId) {
       this.onBatchAnalysis(msg);
       return;
@@ -889,6 +951,11 @@ class XiangqiTrainer extends XiangqiBoard {
       this.persist();
     }
     this.considerCritical(msg.data);
+
+    if (this.arenaState && !this.arenaState.paused && !this.arenaState.over && this.cursor === this.history.length && !this.gameOver) {
+      this.scheduleArenaMove(msg.id, msg.fen, msg.data);
+      return;
+    }
 
     if (this.paused || this.thinkStop || this.blunderStop || this.mode === 'free' || this.activeDrillId ||
         this.turn === this.humanSide || this.cursor !== this.history.length || this.gameOver) return;
@@ -1747,7 +1814,7 @@ class XiangqiTrainer extends XiangqiBoard {
   }
 
   recordCurrentGame(outcomeText = '') {
-    if (this.activeDrillId || this.activeEndgameId || this.rushState || this.guessState || this.activeRepertoire || this.demoMode || this.history.length < 6) return;
+    if (this.activeDrillId || this.activeEndgameId || this.rushState || this.guessState || this.activeRepertoire || this.arenaState || this.demoMode || this.history.length < 6) return;
     if (typeof summarizeGameReview !== 'function' || typeof detectWeakPhase !== 'function') return;
     const summary = summarizeGameReview(this.history, this.evaluations);
     const humanStats = summary.stats[this.humanSide];
@@ -2232,7 +2299,8 @@ class XiangqiTrainer extends XiangqiBoard {
     this.gameOver = Boolean(outcome);
     if (this.gameOver) {
       this.syncEndgameCompletion?.(outcome);
-      if (outcome.includes('获胜')) this.recordCurrentGame?.(outcome);
+      if (this.arenaState && !this.arenaState.over) this.onArenaGameFinished(outcome);
+      else if (outcome.includes('获胜')) this.recordCurrentGame?.(outcome);
     }
     const inSpecial = Boolean(this.activeDrillId || this.rushState || this.guessState || this.activeRepertoire);
     $('position-label').textContent = this.rushState
@@ -2246,7 +2314,7 @@ class XiangqiTrainer extends XiangqiBoard {
             : this.activeDrillId
               ? (this.drillStatus === 'solved' ? '挑战通关！' : (this.currentDrill()?.title || '杀法战术'))
               : (outcome || (this.cursor !== this.history.length ? '回看这一刻的选择' : this.cursor ? `第 ${Math.floor(this.cursor / 2) + 1} 回合 · ${this.turn === 'w' ? '红' : '黑'}方行棋` : '从第一步，开始积累'));
-    $('session-label').textContent = this.rushState ? '战术冲刺' : this.guessState ? '猜大师' : this.activeRepertoire ? '武器库抽考' : this.demoMode === 'book' ? '自动打谱' : this.demoMode === 'replay' ? '自动回放' : this.activeEndgameId ? '实用残局' : this.activeDrillId ? '杀法战术' : this.courseId ? '讲解课程' : this.mode === 'book' ? '棋谱陪练' : this.mode === 'free' ? '自由分析' : '引擎陪练';
+    $('session-label').textContent = this.arenaState ? 'AI自动对弈' : this.rushState ? '战术冲刺' : this.guessState ? '猜大师' : this.activeRepertoire ? '武器库抽考' : this.demoMode === 'book' ? '自动打谱' : this.demoMode === 'replay' ? '自动回放' : this.activeEndgameId ? '实用残局' : this.activeDrillId ? '杀法战术' : this.courseId ? '讲解课程' : this.mode === 'book' ? '棋谱陪练' : this.mode === 'free' ? '自由分析' : '引擎陪练';
     const checking = !this.gameOver && this.isKingExposed(this.turn === 'w' ? 'K' : 'k');
     $('turn-text').textContent = this.rushState ? (this.rushState.over ? '冲刺结束' : `剩 ${this.formatClock(this.rushState.remainSec * 1000)}`) : this.guessState ? (this.guessState.done ? '猜招完成' : `猜${this.guessState.side === 'w' ? '红方' : '黑方'}招`) : this.activeRepertoire ? (this.activeRepertoire.done ? '抽考完成' : '背招抽考') : this.blunderStop ? '教练刹车中' : this.demoPlaying ? '自动演示中' : this.preview ? '变化推演中' : this.gameOver ? '已结束' : this.thinkStop ? '思考停点' : this.paused ? '复盘 / 已暂停' : `${this.turn === 'w' ? '红' : '黑'}方${checking ? '被将军' : '走棋'}`;
     $('btn-pause').textContent = this.paused ? '继续陪练' : '暂停陪练';
@@ -2289,6 +2357,7 @@ class XiangqiTrainer extends XiangqiBoard {
     this.renderDrillPanel();
     this.renderRushSummary?.();
     this.renderRushPanel?.();
+    this.renderArenaPanel?.();
     this.renderGuessPanel?.();
     this.renderRepertoireBadge?.();
     this.renderRepertoirePanel?.();
@@ -3902,6 +3971,367 @@ class XiangqiTrainer extends XiangqiBoard {
       actions.append(practice, del);
       item.append(head, desc, actions);
       list.appendChild(item);
+    }
+  }
+
+  // ===== v1.6.0 Exhaustive Variation Tree Explorer =====
+  startExploreTree(options = null) {
+    if (typeof createExploreSession !== 'function') return;
+    if (!this.engineReady || this.ws?.readyState !== WebSocket.OPEN) {
+      this.toast('皮卡鱼引擎尚未就绪，请稍候再试。');
+      return;
+    }
+    this.stopDemo(false);
+    this.stopBatchReview(false);
+    this.exitPreview(false);
+    this.cancelAnalysis();
+
+    const cfg = options || {
+      width: Number($('explore-width')?.value) || 2,
+      depth: Number($('explore-depth')?.value) || 3,
+      maxDropCp: Number($('explore-prune')?.value) || 0,
+      ms: Number($('explore-ms')?.value) || 300
+    };
+    this.exploreSession = createExploreSession({
+      rootFen: this.toFEN(),
+      title: `变招穷尽测评（宽${cfg.width}×深${cfg.depth}）`,
+      width: cfg.width,
+      depth: cfg.depth,
+      maxDropCp: cfg.maxDropCp,
+      ms: cfg.ms,
+      maxNodes: 60
+    });
+    this.lastExploreReport = null;
+    this.renderExploreUI();
+    this.sendNextExploreNode();
+  }
+
+  sendNextExploreNode() {
+    const sess = this.exploreSession;
+    if (!sess || sess.stopped || sess.finishedAt) return;
+    while (sess.queue.length) {
+      const item = sess.queue.shift();
+      if (item.depth >= sess.depth || sess.tree.countNodes() >= sess.maxNodes) continue;
+      const node = sess.tree.getNode(item.nodeId);
+      const g = new XiangqiRules(node.fen);
+      if (!g.legalMoves().length) continue;
+      sess.currentItem = item;
+      const id = ++this.requestId;
+      sess.requestId = id;
+      $('engine-status').textContent = `● 穷尽测评中（已探 ${sess.tree.countNodes()} 着）`;
+      this.renderExploreUI();
+      this.ws.send(JSON.stringify({
+        type: 'analyze',
+        id,
+        fen: node.fen,
+        moves: [],
+        ms: sess.ms
+      }));
+      return;
+    }
+    this.finishExploreTree(false);
+  }
+
+  onExploreAnalysis(msg) {
+    const sess = this.exploreSession;
+    if (!sess || !msg.done || sess.stopped || sess.finishedAt) return;
+    const item = sess.currentItem;
+    if (!item) return;
+    sess.analyzedPositions++;
+    const parentNode = sess.tree.getNode(item.nodeId);
+    const turn = parentNode.fen.split(' ')[1];
+    const candidates = selectExploreCandidates(msg.data.lines, turn, {
+      width: sess.width,
+      maxDropCp: sess.maxDropCp
+    });
+    for (const cand of candidates) {
+      if (sess.tree.countNodes() >= sess.maxNodes) break;
+      try {
+        const added = sess.tree.addMove(parentNode.id, cand.uci, cand.note);
+        if (item.depth + 1 < sess.depth) {
+          sess.queue.push({ nodeId: added.id, depth: item.depth + 1 });
+        }
+      } catch {}
+    }
+    this.sendNextExploreNode();
+  }
+
+  finishExploreTree(stopped = false) {
+    const sess = this.exploreSession;
+    if (!sess || sess.finishedAt) return;
+    sess.stopped = stopped;
+    sess.finishedAt = Date.now();
+    this.cancelAnalysis();
+    if ($('engine-status')) $('engine-status').textContent = '● 皮卡鱼已就绪';
+    this.lastExploreReport = buildExploreReport(sess);
+    this.renderExploreUI();
+    this.playSound('success');
+  }
+
+  loadExploreIntoReader() {
+    if (!this.exploreSession?.tree || this.exploreSession.tree.countNodes() === 0) return;
+    $('lab-dialog')?.close();
+    this.loadImportedTree(this.exploreSession.tree);
+  }
+
+  exportExplorePGN() {
+    if (!this.lastExploreReport?.pgn) return;
+    const url = URL.createObjectURL(new Blob([this.lastExploreReport.pgn], { type: 'text/plain;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `变招穷尽测评-${new Date().toISOString().slice(0, 10)}.pgn`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  exportExploreJSON() {
+    if (!this.lastExploreReport) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(this.lastExploreReport, null, 2)], { type: 'application/json;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `变招穷尽报告-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  renderExploreUI() {
+    const st = $('explore-status');
+    const acts = $('explore-actions');
+    const sum = $('explore-summary');
+    const btnStart = $('btn-explore-start');
+    const btnStop = $('btn-explore-stop');
+    const sess = this.exploreSession;
+    const running = Boolean(sess && !sess.finishedAt);
+    if (btnStart) btnStart.disabled = running;
+    if (btnStop) btnStop.disabled = !running;
+    if (acts) acts.hidden = !this.lastExploreReport || !sess?.tree?.countNodes();
+    if (st) {
+      if (running) {
+        st.textContent = `⏳ 正在穷尽展开：已分析 ${sess.analyzedPositions} 个局面，生成 ${sess.tree.countNodes()} 着（${sess.tree.countBranches()} 条分支），队列待探 ${sess.queue.length}…`;
+        st.className = 'drill-feedback';
+      } else if (this.lastExploreReport) {
+        const s = this.lastExploreReport.stats;
+        st.textContent = `✅ 测评完成（耗时 ${(s.durationMs / 1000).toFixed(1)}s）：共生成 ${s.totalNodes} 着、${s.totalBranches} 条分叉、${s.leafCount} 条终局变化线！`;
+        st.className = 'drill-feedback solved';
+      }
+    }
+    if (sum && this.lastExploreReport) {
+      sum.replaceChildren();
+      for (const leaf of this.lastExploreReport.leaves.slice(0, 20)) {
+        const item = document.createElement('article');
+        item.className = 'mistake-item';
+        const title = document.createElement('strong');
+        title.textContent = leaf.line;
+        const desc = document.createElement('p');
+        desc.className = 'subtle';
+        desc.textContent = leaf.comment || '无终端评分';
+        item.append(title, desc);
+        sum.appendChild(item);
+      }
+    }
+  }
+
+  // ===== v1.6.0 Local AI vs AI Self-Play Arena =====
+  startArena(options = null) {
+    if (typeof createArenaState !== 'function') return;
+    this.stopDemo(false);
+    this.stopBatchReview(false);
+    this.exitPreview(false);
+    this.cancelAnalysis();
+
+    const cfg = options || {
+      redStrength: $('arena-red-tier')?.value || 'advanced',
+      blackStrength: $('arena-black-tier')?.value || 'casual',
+      totalGames: Number($('arena-rounds')?.value) || 1,
+      paceMs: Number($('arena-pace')?.value) || 500,
+      fromCurrent: Boolean($('arena-from-current')?.checked)
+    };
+    const baseFen = cfg.fromCurrent ? this.toFEN() : START_FEN;
+    const saved = this.practiceReturn || this.sessionData();
+    this.clearSpecialModes(false);
+    this.practiceReturn = saved;
+    this.courseId = null;
+    this.courseVariationId = null;
+    this.thinkStop = null;
+    this.arenaState = createArenaState({
+      redStrength: cfg.redStrength,
+      blackStrength: cfg.blackStrength,
+      totalGames: cfg.totalGames,
+      paceMs: cfg.paceMs,
+      fromCurrent: cfg.fromCurrent,
+      rootFen: baseFen
+    });
+    if ($('lab-dialog')?.open) $('lab-dialog').close();
+    this.launchArenaGame();
+  }
+
+  launchArenaGame() {
+    if (!this.arenaState || this.arenaState.over) return;
+    this.cancelAnalysis();
+    this.mode = 'free';
+    this.rootFen = this.arenaState.baseFen;
+    this.history = [];
+    this.cursor = 0;
+    this.evaluations = [];
+    this.moveNotes = {};
+    this.currentEval = null;
+    this.lastData = null;
+    this.paused = false;
+    this.parseFEN(this.rootFen);
+    this.render();
+    this.requestAnalysis();
+  }
+
+  scheduleArenaMove(reqId, fen, data) {
+    if (!this.arenaState || this.arenaState.paused || this.arenaState.over) return;
+    const strength = this.turn === 'w' ? this.arenaState.redStrength : this.arenaState.blackStrength;
+    const move = typeof pickSparringMove === 'function'
+      ? pickSparringMove(data.lines, data.bestmove, strength)
+      : data.bestmove;
+    if (!move || move === '(none)' || move === '0000') {
+      this.onArenaGameFinished('和棋 · 引擎无合法着法');
+      return;
+    }
+    clearTimeout(this.arenaTimer);
+    this.arenaTimer = setTimeout(() => {
+      if (!this.arenaState || this.arenaState.paused || this.arenaState.over) return;
+      if (reqId === this.requestId && fen === this.toFEN()) {
+        this.commit(move, 'engine');
+        if (this.history.length >= 200 && !this.gameOver) {
+          this.onArenaGameFinished('和棋 · 达到 200 半回合测评上限');
+        }
+      }
+    }, this.arenaState.paceMs);
+  }
+
+  onArenaGameFinished(outcome) {
+    if (!this.arenaState || this.arenaState.over) return;
+    const result = outcome.startsWith('红方获胜') ? 'red' : outcome.startsWith('黑方获胜') ? 'black' : 'draw';
+    recordArenaGame(this.arenaState, { result, plies: this.history.length, reason: outcome });
+    this.renderArenaHistory();
+    if (this.arenaState.games.length >= this.arenaState.totalGames) {
+      this.arenaState.over = true;
+      this.cancelAnalysis();
+      this.playSound('success');
+      this.renderArenaPanel();
+      return;
+    }
+    this.arenaState.currentGame++;
+    clearTimeout(this.arenaTimer);
+    this.arenaTimer = setTimeout(() => this.launchArenaGame(), 1200);
+    this.renderArenaPanel();
+  }
+
+  toggleArenaPause() {
+    if (!this.arenaState || this.arenaState.over) return;
+    this.arenaState.paused = !this.arenaState.paused;
+    if (this.arenaState.paused) {
+      clearTimeout(this.arenaTimer);
+      this.cancelAnalysis();
+    } else {
+      this.requestAnalysis();
+    }
+    this.renderArenaPanel();
+  }
+
+  takeoverFromArena() {
+    if (!this.arenaState) return;
+    clearTimeout(this.arenaTimer);
+    this.arenaState = null;
+    this.practiceReturn = null;
+    this.mode = 'engine';
+    if ($('mode')) $('mode').value = 'engine';
+    this.humanSide = this.turn;
+    if ($('side')) $('side').value = this.humanSide;
+    this.paused = false;
+    this.render();
+    this.requestAnalysis();
+    this.toast(`已暂停 AI 对弈，现在由你执${this.humanSide === 'w' ? '红方' : '黑方'}接管当前局面！`);
+  }
+
+  stopArena() {
+    clearTimeout(this.arenaTimer);
+    this.arenaState = null;
+    if (this.practiceReturn) this.returnToSession();
+    else { this.paused = true; this.render(); }
+  }
+
+  renderArenaPanel() {
+    const panel = $('arena-panel');
+    if (!panel) return;
+    panel.hidden = !this.arenaState;
+    if (!this.arenaState) return;
+    const sum = summarizeArena(this.arenaState);
+    const tierName = k => (typeof SPARRING_STRENGTHS !== 'undefined' ? SPARRING_STRENGTHS[k]?.label.split(' · ')[0] : k) || k;
+    if ($('arena-title')) $('arena-title').textContent = `红(${tierName(this.arenaState.redStrength)}) vs 黑(${tierName(this.arenaState.blackStrength)})`;
+    if ($('arena-progress')) $('arena-progress').textContent = `第 ${Math.min(this.arenaState.currentGame, this.arenaState.totalGames)} / ${this.arenaState.totalGames} 局`;
+    if ($('arena-scoreboard')) $('arena-scoreboard').textContent = `红胜 ${sum.redWins} · 黑胜 ${sum.blackWins} · 和棋 ${sum.draws}${sum.avgPlies ? ` · 均 ${sum.avgPlies} 手` : ''}`;
+    if ($('arena-status-text')) {
+      $('arena-status-text').textContent = this.arenaState.over
+        ? `🎉 全部 ${this.arenaState.totalGames} 局内部测评结束！`
+        : this.arenaState.paused
+          ? '已暂停自动对弈，可点击恢复或由你接管当前局面。'
+          : `正在自动落子（当前第 ${this.history.length} 手）…`;
+      $('arena-status-text').className = `drill-feedback ${this.arenaState.over ? 'solved' : ''}`;
+    }
+    if ($('btn-arena-toggle')) {
+      $('btn-arena-toggle').textContent = this.arenaState.paused ? '▶ 继续对弈' : '⏸ 暂停对弈';
+      $('btn-arena-toggle').disabled = this.arenaState.over;
+    }
+  }
+
+  renderArenaHistory() {
+    const box = $('arena-history');
+    if (!box) return;
+    box.replaceChildren();
+    const games = this.arenaState?.games || [];
+    if (!games.length) return;
+    for (const g of games) {
+      const row = document.createElement('div');
+      row.className = 'record-row';
+      row.textContent = `第 ${g.index} 局：${g.result === 'red' ? '红胜' : g.result === 'black' ? '黑胜' : '和棋'} · ${g.plies} 手（${g.reason}）`;
+      box.appendChild(row);
+    }
+  }
+
+  // ===== v1.6.0 LAN / Mobile Network Info =====
+  async refreshLanInfo() {
+    const box = $('lan-info-box');
+    if (!box || typeof fetch !== 'function') return;
+    try {
+      const res = await fetch('/api/network-info');
+      if (!res.ok) throw new Error('无法获取网络信息');
+      const info = await res.json();
+      box.replaceChildren();
+      const head = document.createElement('strong');
+      head.textContent = info.lanEnabled
+        ? '✅ 局域网联动模式已开启（同一 Wi-Fi 下手机可直接访问）：'
+        : '🔒 当前为仅本机模式（127.0.0.1），手机暂不可连入。';
+      box.appendChild(head);
+      if (info.lanEnabled && info.lanUrls?.length) {
+        for (const url of info.lanUrls) {
+          const row = document.createElement('div');
+          row.className = 'lan-url-row';
+          const code = document.createElement('code');
+          code.textContent = url;
+          const copyBtn = document.createElement('button');
+          copyBtn.className = 'button small-btn';
+          copyBtn.type = 'button';
+          copyBtn.textContent = '复制网址';
+          copyBtn.onclick = () => {
+            navigator.clipboard?.writeText(url).then(() => this.toast(`已复制手机访问网址：${url}`)).catch(() => {});
+          };
+          row.append(code, copyBtn);
+          box.appendChild(row);
+        }
+      } else {
+        const p = document.createElement('p');
+        p.className = 'micro';
+        p.textContent = `本机访问地址：${info.localUrl}。如需手机访问，请关闭当前服务后双击项目根目录的“启动局域网模式.cmd”。`;
+        box.appendChild(p);
+      }
+    } catch {
+      box.textContent = '无法读取网络状态，请确认本地服务正常运行。';
     }
   }
 

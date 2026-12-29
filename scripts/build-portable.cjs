@@ -44,7 +44,7 @@ async function main(){
   run(tar,['-xf',nodeArchive,'-C',nodeExtract]);run(tar,['-xf',engineArchive,'-C',engineExtract]);
   const nodeDir=path.join(nodeExtract,`node-v${sources.node.version}-win-x64`),node=path.join(nodeDir,'node.exe');
   if(run(node,['--version']).toString().trim()!==`v${sources.node.version}`)throw new Error('Unexpected runtime version.');
-  for(const item of ['package.json','package-lock.json','server.js','public','examples','docs','README.md','LICENSE','THIRD_PARTY.md','start.ps1','stop.ps1','启动研习室.cmd','停止研习室.cmd','停止研习室.ps1'])copy(path.join(root,item),path.join(app,item));
+  for(const item of ['package.json','package-lock.json','server.js','public','examples','docs','README.md','LICENSE','THIRD_PARTY.md','start.ps1','stop.ps1','启动研习室.cmd','启动局域网模式.cmd','停止研习室.cmd','停止研习室.ps1'])copy(path.join(root,item),path.join(app,item));
   copy(path.join(root,'docs','portable','使用说明.txt'),path.join(app,'开始使用.txt'));
   copy(path.join(root,'docs','portable','LICENSES.md'),path.join(app,'licenses','README.md'));
   copy(node,path.join(app,'runtime','node.exe'));copy(path.join(nodeDir,'LICENSE'),path.join(app,'runtime','LICENSE'));

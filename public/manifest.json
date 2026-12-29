@@ -1,0 +1,9 @@
+{
+  "name": "象棋研习室 · 本地AI自学与测评",
+  "short_name": "象棋研习室",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f3ed",
+  "theme_color": "#315f51",
+  "lang": "zh-CN"
+}

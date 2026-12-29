@@ -1,10 +1,10 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const vm=require('node:vm');const fs=require('node:fs');const rules=require('../public/rules');
 const study=require('../public/study');
-const lessons=require('../public/lessons'),drills=require('../public/drills'),endgames=require('../public/endgames'),critical=require('../public/critical'),tree=require('../public/tree'),xqf=require('../public/xqf'),repertoire=require('../public/repertoire'),masters=require('../public/masters');
+const lessons=require('../public/lessons'),drills=require('../public/drills'),endgames=require('../public/endgames'),critical=require('../public/critical'),tree=require('../public/tree'),xqf=require('../public/xqf'),repertoire=require('../public/repertoire'),masters=require('../public/masters'),lab=require('../public/lab');
 const testHints={checked:false};
-const ctx={...rules,...study,...lessons,...drills,...endgames,...critical,...tree,...xqf,...repertoire,...masters,XiangqiBoard:class extends rules.XiangqiRules{},window:{addEventListener(){}},localStorage:{setItem(){},getItem(){return null;}},document:{getElementById(id){if(id==='mistake-dialog'||id==='drill-dialog'||id==='endgame-dialog'||id==='growth-dialog'||id==='editor-dialog'||id==='master-dialog'||id==='repertoire-dialog')return {close(){},open:false};if(id==='show-hints')return testHints;if(id==='book-select'||id==='mode'||id==='side'||id==='engine-status')return {value:'',textContent:''};throw new Error('Unexpected DOM access: '+id);}},clearTimeout,setTimeout,clearInterval,setInterval,WebSocket:{OPEN:1}};
+const ctx={...rules,...study,...lessons,...drills,...endgames,...critical,...tree,...xqf,...repertoire,...masters,...lab,XiangqiBoard:class extends rules.XiangqiRules{},window:{addEventListener(){}},localStorage:{setItem(){},getItem(){return null;}},document:{getElementById(id){if(id==='mistake-dialog'||id==='drill-dialog'||id==='endgame-dialog'||id==='growth-dialog'||id==='editor-dialog'||id==='master-dialog'||id==='repertoire-dialog'||id==='lab-dialog')return {close(){},open:false};if(id==='show-hints')return testHints;if(id==='book-select'||id==='mode'||id==='side'||id==='engine-status')return {value:'',textContent:''};return null;}},clearTimeout,setTimeout,clearInterval,setInterval,WebSocket:{OPEN:1}};
 vm.createContext(ctx);vm.runInContext(fs.readFileSync(require.resolve('../public/trainer.js'),'utf8')+'\nglobalThis.Trainer=XiangqiTrainer;globalThis.books=TRAINING_BOOKS;',ctx);
-function game(){const g=Object.create(ctx.Trainer.prototype);g.parseFEN(rules.START_FEN);Object.assign(g,{rootFen:rules.START_FEN,history:[],cursor:0,evaluations:[],mode:'book',aiStrength:'casual',handicap:'none',humanSide:'w',ms:1500,soundEnabled:false,bookGuideArrow:true,demoSpeed:1000,demoMode:null,demoPlaying:false,demoTimer:null,blunderBrakeEnabled:true,blunderStop:null,blunderBypassedKey:null,drillFilter:'all',activeEndgameId:null,endgameTipShown:false,endgameSolvedThisRun:false,endgameProgress:{},gameRecords:[],dailyActivity:null,customPositions:[],moveNotes:{},timeControl:'none',clockMs:{w:0,b:0},clockTickTimer:null,clockLastTick:null,flaggedSide:null,sessionId:'test-session',gameTree:null,treeNodeIds:[],repertoire:[],activeRepertoire:null,rushState:null,rushStats:{bestScore:0,bestStreak:0,totalRuns:0},guessState:null,masterProgress:{},guessSideChoice:'w',book:ctx.books[0],books:[...ctx.books],mistakes:[],practiceReturn:null,activeMistakeId:null,mistakeFeedback:null,mistakeScoredPly:null,activeDrillId:null,drillStatus:null,drillMessage:'',drillHintShown:false,drillProgress:{},preview:null,batchReview:null,requestId:0,courseId:null,courseVariationId:null,courseFinished:false,courseProgress:{},thinkingEnabled:false,thinkStop:null,thinkingAcknowledged:[],render(){},renderCoach(){},renderChart(){},renderHistory(){},renderEvaluation(){},renderAnalysis(){},requestAnalysis(){},persist(){},populateBooks(){},drawBoard(){},clearSelection(){},describeBook(){},saveMistakes(){},saveDrillProgress(){},saveEndgameProgress(){},saveGrowthData(){},saveCustomPositions(){},saveV15Data(){},scheduleServerSync(){},renderMistakeSummary(){},renderGrowthBadge(){},renderRepertoireBadge(){},renderRepertoireDialog(){},renderRushPanel(){},playSound(){},toast(text){throw new Error(text);}});return g;}
+function game(){const g=Object.create(ctx.Trainer.prototype);g.parseFEN(rules.START_FEN);Object.assign(g,{rootFen:rules.START_FEN,history:[],cursor:0,evaluations:[],mode:'book',aiStrength:'casual',handicap:'none',humanSide:'w',ms:1500,soundEnabled:false,bookGuideArrow:true,demoSpeed:1000,demoMode:null,demoPlaying:false,demoTimer:null,blunderBrakeEnabled:true,blunderStop:null,blunderBypassedKey:null,drillFilter:'all',activeEndgameId:null,endgameTipShown:false,endgameSolvedThisRun:false,endgameProgress:{},gameRecords:[],dailyActivity:null,customPositions:[],moveNotes:{},timeControl:'none',clockMs:{w:0,b:0},clockTickTimer:null,clockLastTick:null,flaggedSide:null,sessionId:'test-session',gameTree:null,treeNodeIds:[],repertoire:[],activeRepertoire:null,rushState:null,rushStats:{bestScore:0,bestStreak:0,totalRuns:0},guessState:null,masterProgress:{},guessSideChoice:'w',exploreSession:null,lastExploreReport:null,arenaState:null,arenaTimer:null,physicalCameraActive:false,vision:null,book:ctx.books[0],books:[...ctx.books],mistakes:[],practiceReturn:null,activeMistakeId:null,mistakeFeedback:null,mistakeScoredPly:null,activeDrillId:null,drillStatus:null,drillMessage:'',drillHintShown:false,drillProgress:{},preview:null,batchReview:null,requestId:0,courseId:null,courseVariationId:null,courseFinished:false,courseProgress:{},thinkingEnabled:false,thinkStop:null,thinkingAcknowledged:[],render(){},renderCoach(){},renderChart(){},renderHistory(){},renderEvaluation(){},renderAnalysis(){},requestAnalysis(){},persist(){},populateBooks(){},drawBoard(){},clearSelection(){},describeBook(){},saveMistakes(){},saveDrillProgress(){},saveEndgameProgress(){},saveGrowthData(){},saveCustomPositions(){},saveV15Data(){},scheduleServerSync(){},renderMistakeSummary(){},renderGrowthBadge(){},renderRepertoireBadge(){},renderRepertoireDialog(){},renderRushPanel(){},renderExploreUI(){},renderArenaPanel(){},renderArenaHistory(){},playSound(){},toast(text){throw new Error(text);}});return g;}
 test('book follows the exact line and engine takes over after deviation',()=>{
   const g=game();assert.equal(g.bookMove(),'h2e2');g.commit('h2e2','human');assert.equal(g.bookMove(),'h9g7');g.commit('h9g7','book');g.commit('c3c4','human');assert.equal(g.bookMove(),null);assert.match(g.bookMessage(),/偏离/);
 });
@@ -211,4 +211,32 @@ test('v1.5.0 multi-branch tree import, Guess-the-Master, SM-2 repertoire, and Pu
   g.finishRush('测试结束');
   assert.equal(g.rushStats.bestScore,1);assert.equal(g.rushStats.totalRuns,1);
   clearTimeout(g.replyTimer);
+});
+test('v1.6.0 exhaustive tree exploration and local AI arena work cleanly',()=>{
+  const g=game();g.toast=()=>{};
+  const sent=[];
+  g.engineReady=true;
+  g.ws={readyState:1,send(raw){sent.push(JSON.parse(raw));}};
+  g.startExploreTree({width:2,depth:1,maxDropCp:0,ms:300});
+  const req=sent.find(m=>m.type==='analyze');
+  assert(g.exploreSession);assert(req);
+  g.onAnalysis({id:req.id,fen:req.fen,done:true,data:{bestmove:'h2e2',lines:[
+    {multipv:1,scoreType:'cp',score:40,depth:10,pv:['h2e2']},
+    {multipv:2,scoreType:'cp',score:20,depth:10,pv:['c3c4']}
+  ]}});
+  assert(g.lastExploreReport);
+  assert.equal(g.lastExploreReport.stats.totalNodes,2);
+  assert.equal(g.lastExploreReport.stats.totalBranches,1);
+  g.loadExploreIntoReader();
+  assert.equal(g.gameTree.countBranches(),1);
+  g.stopDemo(false);
+
+  // AI vs AI Arena & human takeover
+  g.startArena({redStrength:'advanced',blackStrength:'casual',totalGames:2,paceMs:300,fromCurrent:false});
+  assert(g.arenaState);assert.equal(g.arenaState.totalGames,2);
+  g.onArenaGameFinished('红方获胜 · 黑方无合法着法');
+  assert.equal(g.arenaState.games.length,1);assert.equal(g.arenaState.games[0].result,'red');
+  g.takeoverFromArena();
+  assert.equal(g.arenaState,null);assert.equal(g.mode,'engine');
+  clearTimeout(g.arenaTimer);
 });

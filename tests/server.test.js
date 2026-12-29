@@ -7,7 +7,7 @@ const path = require('node:path');
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xiangqi-study-api-'));
 process.env.STUDY_DATA_PATH = path.join(tempDir, 'study-data.json');
 
-const { startServer, stopServer, sanitizeStudyData, readStudyData, writeStudyData, validateRequest } = require('../server');
+const { startServer, stopServer, sanitizeStudyData, readStudyData, writeStudyData, validateRequest, getLanAddresses, resolveBindHost } = require('../server');
 const { XiangqiRules, START_FEN } = require('../public/rules');
 const { createStudyEntry } = require('../public/study');
 
@@ -110,4 +110,15 @@ test('HTTP /api/study-data serves, saves, and rejects cross-origin writes', asyn
     body: JSON.stringify({ mistakes: [], courseProgress: {}, drillProgress: {} })
   });
   assert.equal(crossOrigin.status, 403);
+
+  const netRes = await (await fetch(`${base}/api/network-info`)).json();
+  assert.equal(netRes.ok, true);
+  assert.equal(netRes.port, port);
+  assert.equal(typeof netRes.lanEnabled, 'boolean');
+  assert(Array.isArray(netRes.lanUrls));
+  assert(Array.isArray(getLanAddresses()));
+  assert.equal(resolveBindHost('0.0.0.0'), '0.0.0.0');
+
+  const netCross = await fetch(`${base}/api/network-info`, { headers: { Origin: 'http://evil.example' } });
+  assert.equal(netCross.status, 403);
 });

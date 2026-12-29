@@ -3,8 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="与皮卡鱼分级陪练、杀法专项训练、全盘自动复盘与错题闭环，系统提升中国象棋实战水平。">
+  <meta name="theme-color" content="#315f51">
+  <meta name="description" content="与皮卡鱼分级陪练、变招穷尽测评、AI自动对弈、视觉识盘、杀法专项与错题闭环，系统提升中国象棋实战水平。">
   <title>象棋研习室 · 边下边学</title>
+  <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -18,12 +20,13 @@
       </div>
     </div>
     <div class="header-meta">
+      <button id="btn-lab" class="pill-button lab-pill" type="button" title="变招穷尽测评、AI自动对弈、截图识盘、实体棋盘陪练与手机联动">🔬 测评与视觉</button>
       <button id="btn-repertoire" class="pill-button repertoire-pill" type="button" title="个人开局武器库与 SM-2 记忆抽考">📚 武器库 <b id="repertoire-due-badge">0</b></button>
       <button id="btn-masters" class="pill-button" type="button" title="经典名局库 · 猜大师下一手训练">🎯 猜大师</button>
       <button id="btn-editor" class="pill-button" type="button" title="自由摆棋、导入残局拆棋或存为自定义习题">🧩 自由摆棋</button>
       <button id="btn-growth" class="pill-button growth-pill" type="button" title="查看今日涨棋计划、六维雷达与段位评估">📈 今日计划 <b id="growth-badge">0/3</b></button>
       <button id="btn-sound" class="pill-button" type="button" aria-pressed="true" title="开关走棋音效">🔊 音效开</button>
-      <span class="local-badge">v1.5.0 · 本地训练</span>
+      <span class="local-badge">v1.6.0 · 本地训练</span>
       <span id="engine-status" role="status">正在连接皮卡鱼…</span>
     </div>
   </header>
@@ -238,6 +241,31 @@
           <button id="btn-think-hint" class="text-button">看思路提示</button>
           <button id="btn-think-engine" class="text-button">查看引擎候选</button>
           <button id="btn-think-continue" class="button primary full">我想好了，继续落子</button>
+        </div>
+      </section>
+
+      <section id="arena-panel" class="panel arena-panel" hidden>
+        <div class="eyebrow">🤖 本地 AI 自动对弈台</div>
+        <div class="section-title">
+          <h2 id="arena-title">AI 内部测评中</h2>
+          <span id="arena-progress" class="pill">第 1 / 3 局</span>
+        </div>
+        <p id="arena-scoreboard" class="micro">红胜 0 · 黑胜 0 · 和棋 0</p>
+        <p id="arena-status-text" class="drill-feedback"></p>
+        <div class="coach-actions">
+          <button id="btn-arena-toggle" class="text-button" type="button">⏸ 暂停对弈</button>
+          <button id="btn-arena-takeover" class="text-button" type="button">✋ 暂停由我接管</button>
+          <button id="btn-arena-stop" class="text-button" type="button">结束测评</button>
+        </div>
+      </section>
+
+      <section id="camera-coach-panel" class="panel camera-panel" hidden>
+        <div class="eyebrow">🎥 实体木棋盘摄像头陪练</div>
+        <p id="camera-coach-msg" class="drill-feedback"></p>
+        <div class="coach-actions">
+          <button id="btn-cam-detect-quick" class="text-button" type="button">🔍 识别我刚走的这步</button>
+          <button id="btn-cam-ai-placed" class="button primary small-btn" type="button" hidden>✅ 已替 AI 摆好，更新基准</button>
+          <button id="btn-cam-stop-quick" class="text-button" type="button">关闭摄像头</button>
         </div>
       </section>
 
@@ -590,6 +618,174 @@
   <div id="repertoire-list" class="mistake-list"></div>
 </dialog>
 
+<dialog id="lab-dialog" class="lab-dialog">
+  <form method="dialog" class="dialog-header">
+    <h2>🔬 内部测评实验室 · 视觉识盘 · 手机联动</h2>
+    <button class="icon-button" aria-label="关闭实验室">×</button>
+  </form>
+  <div id="lab-tabs" class="filter-tabs" role="tablist">
+    <button type="button" class="filter-tab active" data-lab-tab="explore">🌳 变招穷尽测评</button>
+    <button type="button" class="filter-tab" data-lab-tab="arena">🤖 AI 自动对弈台</button>
+    <button type="button" class="filter-tab" data-lab-tab="photo">📷 截图/拍照识盘</button>
+    <button type="button" class="filter-tab" data-lab-tab="camera">🎥 实体棋盘陪练</button>
+    <button type="button" class="filter-tab" data-lab-tab="mobile">📱 手机局域网联动</button>
+  </div>
+
+  <div class="lab-pane" data-lab-pane="explore">
+    <p class="subtle">从当前局面出发，按分支宽度与推演深度自动递归调用皮卡鱼 <code>MultiPV</code> 穷尽枚举主流变招，生成可交互切换的多分支变着树与测评报告。</p>
+    <div class="lab-grid">
+      <div>
+        <label for="explore-width">每层分支宽度 K</label>
+        <select id="explore-width">
+          <option value="2" selected>前 2 候选招（推荐）</option>
+          <option value="3">前 3 候选招（广度）</option>
+          <option value="4">前 4 候选招（深度穷尽）</option>
+        </select>
+      </div>
+      <div>
+        <label for="explore-depth">推演深度（半回合）</label>
+        <select id="explore-depth">
+          <option value="2">2 步（1 回合）</option>
+          <option value="3" selected>3 步（1.5 回合）</option>
+          <option value="4">4 步（2 回合）</option>
+          <option value="5">5 步（2.5 回合）</option>
+        </select>
+      </div>
+      <div>
+        <label for="explore-prune">剪枝阈值（过滤昏招）</label>
+        <select id="explore-prune">
+          <option value="0">不剪枝 · 完全穷尽</option>
+          <option value="150" selected>过滤落差 > 1.50 分</option>
+          <option value="250">过滤落差 > 2.50 分</option>
+        </select>
+      </div>
+      <div>
+        <label for="explore-ms">单节点计算时间</label>
+        <select id="explore-ms">
+          <option value="300" selected>快速 · 0.3 秒/点</option>
+          <option value="500">标准 · 0.5 秒/点</option>
+        </select>
+      </div>
+    </div>
+    <div class="inline-actions">
+      <button id="btn-explore-start" class="button primary" type="button">▶ 从当前局面开始穷尽测评</button>
+      <button id="btn-explore-stop" class="button" type="button" disabled>⏹ 停止测评</button>
+    </div>
+    <p id="explore-status" class="drill-feedback">准备就绪：将基于当前棋盘局面展开多分支评分树（单次上限 60 节点，防卡顿）。</p>
+    <div id="explore-actions" class="inline-actions" hidden>
+      <button id="btn-explore-load" class="button primary small-btn" type="button">🌳 载入变着树阅读器</button>
+      <button id="btn-explore-pgn" class="button small-btn" type="button">📥 导出带评分 PGN</button>
+      <button id="btn-explore-json" class="button small-btn" type="button">📊 导出 JSON 测评报告</button>
+    </div>
+    <div id="explore-summary" class="mistake-list compact-list"></div>
+  </div>
+
+  <div class="lab-pane" data-lab-pane="arena" hidden>
+    <p class="subtle">在本地棋盘直接开启红黑双 AI 自动对弈，实时观战、统计胜负与回合数，可随时暂停由你接管研究关键局面。</p>
+    <div class="lab-grid">
+      <div>
+        <label for="arena-red-tier">红方 AI 棋力</label>
+        <select id="arena-red-tier">
+          <option value="novice">入门陪练</option>
+          <option value="casual">业余陪练</option>
+          <option value="advanced" selected>进阶陪练</option>
+          <option value="master">全力皮卡鱼</option>
+        </select>
+      </div>
+      <div>
+        <label for="arena-black-tier">黑方 AI 棋力</label>
+        <select id="arena-black-tier">
+          <option value="novice">入门陪练</option>
+          <option value="casual" selected>业余陪练</option>
+          <option value="advanced">进阶陪练</option>
+          <option value="master">全力皮卡鱼</option>
+        </select>
+      </div>
+      <div>
+        <label for="arena-rounds">连续测评局数</label>
+        <select id="arena-rounds">
+          <option value="1" selected>单局观战（1 局）</option>
+          <option value="3">三番棋测评（3 局）</option>
+          <option value="5">五番棋测评（5 局）</option>
+        </select>
+      </div>
+      <div>
+        <label for="arena-pace">落子间隔节奏</label>
+        <select id="arena-pace">
+          <option value="300">较快 · 0.3 秒</option>
+          <option value="500" selected>标准 · 0.5 秒</option>
+          <option value="1000">精读 · 1.0 秒</option>
+        </select>
+      </div>
+    </div>
+    <label class="switch-label critical-setting">
+      <input id="arena-from-current" type="checkbox"> 从当前局面继续自动对弈（不勾选则从标准开局开打）
+    </label>
+    <button id="btn-arena-start" class="button primary full" type="button">▶ 启动本地 AI 自动对弈台</button>
+    <div id="arena-history" class="mistake-list compact-list"></div>
+  </div>
+
+  <div class="lab-pane" data-lab-pane="photo" hidden>
+    <p class="subtle">支持电脑上传截图、直接按 <code>Ctrl+V</code> 粘贴棋图，或手机拍照识别棋书残局图；对齐 9×10 绿色交叉点后一键导入「自由摆棋」核对拆棋。</p>
+    <div class="vision-layout">
+      <canvas id="photo-canvas" class="vision-canvas" width="380" height="420"></canvas>
+      <div class="vision-controls">
+        <div class="inline-actions">
+          <label for="photo-file-input" class="button primary file-label small-btn">📷 上传截图 / 手机拍照</label>
+          <input id="photo-file-input" type="file" accept="image/*" capture="environment" hidden>
+          <select id="photo-turn" class="speed-select" aria-label="识别后先走方">
+            <option value="w" selected>红方先走</option>
+            <option value="b">黑方先走</option>
+          </select>
+        </div>
+        <div class="inline-actions">
+          <button id="btn-photo-auto-bounds" class="button small-btn" type="button">📐 自动框选边框</button>
+          <button id="btn-photo-recognize" class="button primary small-btn" type="button">🔍 开始识别棋盘</button>
+        </div>
+        <p id="photo-status" class="micro">请先上传棋局截图/棋书照片，或直接按 Ctrl+V 粘贴剪贴板图片。</p>
+        <input id="photo-fen-output" type="text" class="fen-readonly" readonly placeholder="识别生成的 FEN 将显示在这里…">
+        <button id="btn-photo-to-editor" class="button primary full" type="button" disabled>🧩 导入「自由摆棋」核对并拆棋 ↗</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="lab-pane" data-lab-pane="camera" hidden>
+    <p class="subtle">用电脑摄像头或手机支架对准你家里的<strong>实体木棋盘</strong>：通过前后帧差分 + 象棋合法着法约束识别你的落子，本地皮卡鱼实时计算应招并用中文语音播报。</p>
+    <div class="vision-layout">
+      <canvas id="camera-canvas" class="vision-canvas" width="380" height="420"></canvas>
+      <div class="vision-controls">
+        <div class="inline-actions">
+          <button id="btn-cam-start" class="button primary small-btn" type="button">▶ 开启摄像头</button>
+          <button id="btn-cam-lock" class="button small-btn" type="button">📸 锁定基准盘面</button>
+          <button id="btn-cam-stop" class="button small-btn" type="button">⏹ 关闭</button>
+        </div>
+        <button id="btn-cam-detect" class="button primary full" type="button">🔍 我走完了，识别这步并让 AI 应招</button>
+        <label class="switch-label critical-setting">
+          <input id="cam-auto-watch" type="checkbox"> 自动稳定帧监听（落子且手离开 2 秒后自动识别）
+        </label>
+        <label class="switch-label critical-setting">
+          <input id="cam-voice-enabled" type="checkbox" checked> 开启中文语音播报皮卡鱼应招
+        </label>
+        <p id="camera-status" class="micro">先点击“开启摄像头”，拖动四个金点对齐实体棋盘四角，再点击“锁定基准盘面”。</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="lab-pane" data-lab-pane="mobile" hidden>
+    <p class="subtle">电脑作为本地皮卡鱼算力主机，同一 Wi-Fi 下的手机和平板无需安装任何软件，直接用浏览器访问即可使用完整功能（含触控优化与 PWA 添加到主屏幕）。</p>
+    <div id="lan-info-box" class="lan-url-box">正在查询当前服务网络状态…</div>
+    <div class="growth-section">
+      <h3>如何让手机连上电脑的皮卡鱼？</h3>
+      <ol class="lan-steps">
+        <li>确保电脑和手机连接到<strong>同一个 Wi-Fi 局域网</strong>。</li>
+        <li>先关闭仅本机模式，再双击项目目录中的 <strong><code>启动局域网模式.cmd</code></strong>（或命令行运行 <code>$env:LAN_MODE='1'; node server.js</code>）。</li>
+        <li>若 Windows 防火墙首次弹窗，勾选“专用网络”并允许访问。</li>
+        <li>在手机浏览器输入上方显示的 <code>http://192.168.x.x:端口</code> 即可畅玩，点浏览器菜单“添加到主屏幕”可获得 App 级全屏体验。</li>
+      </ol>
+    </div>
+  </div>
+</dialog>
+
 <script src="rules.js"></script>
 <script src="study.js"></script>
 <script src="lessons.js"></script>
@@ -601,6 +797,8 @@
 <script src="xqf.js"></script>
 <script src="repertoire.js"></script>
 <script src="masters.js"></script>
+<script src="lab.js"></script>
+<script src="vision.js"></script>
 <script src="game.js"></script>
 <script src="editor.js"></script>
 <script src="trainer.js"></script>
