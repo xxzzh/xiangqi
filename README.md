@@ -2,13 +2,13 @@
 
 面向自学涨棋与内部棋路测评的本地中国象棋训练系统：集成 **变招树穷尽测评器、本地 AI 自动对弈台、截图/拍照识盘转 FEN、实体木棋盘摄像头语音陪练、手机局域网安全联动与移动端 PWA、多分支变着树阅读器（.xqf / 多变着 PGN）、经典名局「🎯 猜大师」、个人开局武器库（SM-2 遗忘曲线）、36 道杀法/中盘战术题 +「⚡ 3 分钟战术冲刺」、梯度 AI 陪练、自由摆棋、实用残局与本地持久化**。
 
-当前版本 **v1.6.1**，提供 Windows 免安装整合包，下载与版本说明见 [Releases](https://github.com/xxzzh/xiangqi/releases)。
+当前版本 **v1.6.2**，提供 Windows 免安装整合包，下载与版本说明见 [Releases](https://github.com/xxzzh/xiangqi/releases)。
 
 ![象棋研习室界面预览](docs/windows-portable-v1.2.0.png)
 
 ## 首次安装（Windows）
 
-普通用户请选择 **[xiangqi-study-v1.6.1-windows-x64.zip](https://github.com/xxzzh/xiangqi/releases/download/v1.6.1/xiangqi-study-v1.6.1-windows-x64.zip)**，不要选 GitHub 自动生成的 Source code。
+普通用户请选择 **[xiangqi-study-v1.6.2-windows-x64.zip](https://github.com/xxzzh/xiangqi/releases/download/v1.6.2/xiangqi-study-v1.6.2-windows-x64.zip)**，不要选 GitHub 自动生成的 Source code。
 
 1. 将整个 ZIP 解压到“文档”、桌面等自己有写入权限的位置。
 2. 双击 **`启动研习室.cmd`**，浏览器会自动打开本地棋盘。
@@ -37,7 +37,8 @@ npm.cmd ci --omit=dev
 ## 核心自学涨棋与测评功能（v1.6.0）
 
 ### 0-A. 内部测评实验室、视觉识盘与多端联动（v1.6.0 新增）
-- **🌳 变招树穷尽测评器**：顶部点 **「🔬 测评与视觉」**，从任意局面出发配置分支宽度 `K=2~4`、推演深度 `2~5` 半回合与剪枝阈值，后台递归调用皮卡鱼 `MultiPV` 自动生成带评分的多分支变着树，支持一键载入变着树阅读器、导出带评分 PGN 及 JSON 测评报告。
+- **📖 通用中国象棋术语谱（50 条图文速查）**：顶部新增 **「📖 术语谱」**，涵盖 7 种棋子走法与规则禁区、红黑双方报招称呼总对照表、开中残三阶段与五条横线、8 大开局图谱、14 条中盘黑话、7 大绝杀定式与棋谱记法；支持关键字检索、高清迷你图谱与**金色箭头预告 + 2.5 秒/步新手慢速演示**。
+- **🌳 变招树穷尽测评器**：顶部点 **「🔬 测评与视觉」**，从任意局面出发配置分支宽度 `K=2~4`、推演深度 `2~5` 半回合与剪枝阈值，后台递归调用皮卡鱼 `MultiPV` 自动生成带评分与右侧迷你棋盘缩略图的多分支变着树，支持一键载入变着树阅读器、导出带评分 PGN 及 JSON 测评报告。
 - **🤖 本地 AI 自动对弈台**：在研习室棋盘直接开启红黑双 AI 自动对弈（支持不同棋力档位、节奏与 1/3/5 局连测），实时统计胜/负/和与平均回合数，支持随时暂停并由你接管研究。
 - **📷 截图 / 拍照识盘转 FEN**：纯浏览器零依赖识别，电脑上传截图/按 `Ctrl+V` 粘贴棋图、手机直接拍照，自动检测边框并支持拖拽四角对齐 9×10 交叉点，一键生成 FEN 并导入 **「🧩 自由摆棋」** 快速核对拆棋。
 - **🎥 实体木棋盘摄像头 AI 陪练**：调用电脑或手机摄像头对准实体木棋盘，锁定基准帧后基于 90 格帧差分 + 象棋合法着法约束识别你的落子（支持手动触发或自动稳定帧监听），本地皮卡鱼实时计算应招并用中文语音播报。
@@ -91,14 +92,14 @@ npm.cmd run test:unit
 # 仅跑真实皮卡鱼引擎集成测试
 npm.cmd run test:engine
 
-# 运行全量自动化测试（76 项）
+# 运行全量自动化测试（77 项）
 npm.cmd test
 
 # 构建 Windows x64 免安装整合包（输出到 dist/）
 npm.cmd run build:portable
 
 # 对实际产出的 ZIP 做无 Node/npm 隔离冒烟验收
-npm.cmd run test:portable -- dist/xiangqi-study-v1.6.1-windows-x64.zip
+npm.cmd run test:portable -- dist/xiangqi-study-v1.6.2-windows-x64.zip
 ```
 
 可用环境变量 `ENGINE_PATH`、`NNUE_PATH` 与 `STUDY_DATA_PATH` 自定义路径。服务仅监听 `127.0.0.1`，所有接口与 WebSocket 均启用同源校验。

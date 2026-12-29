@@ -89,6 +89,10 @@ class XiangqiTrainer extends XiangqiBoard {
     this.arenaState = null;
     this.arenaTimer = null;
     this.physicalCameraActive = false;
+    this.glossaryCategory = 'all';
+    this.glossaryQuery = '';
+    this.glossaryDemoArrow = null;
+    this.glossaryDemoTimer = null;
 
     this.loadCourseProgress();
     this.loadDrillProgress();
@@ -189,6 +193,26 @@ class XiangqiTrainer extends XiangqiBoard {
       else this.toggleUserArrow?.(start.r, start.c, end.r, end.c, color);
     });
     if ($('btn-editor')) $('btn-editor').onclick = () => this.editor?.open();
+    if ($('btn-glossary')) {
+      $('btn-glossary').onclick = () => {
+        this.renderGlossaryDialog();
+        $('glossary-dialog')?.showModal();
+      };
+    }
+    if ($('glossary-search')) {
+      $('glossary-search').oninput = e => {
+        this.glossaryQuery = e.target.value || '';
+        this.renderGlossaryDialog();
+      };
+    }
+    if ($('glossary-tabs')) {
+      $('glossary-tabs').addEventListener('click', e => {
+        const btn = e.target.closest('[data-glossary-cat]');
+        if (!btn) return;
+        this.glossaryCategory = btn.dataset.glossaryCat || 'all';
+        this.renderGlossaryDialog();
+      });
+    }
     if ($('btn-lab')) {
       $('btn-lab').onclick = () => {
         $('lab-dialog')?.showModal();
@@ -503,7 +527,7 @@ class XiangqiTrainer extends XiangqiBoard {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) ||
           $('import-dialog')?.open || $('mistake-dialog')?.open || $('drill-dialog')?.open ||
           $('endgame-dialog')?.open || $('growth-dialog')?.open || $('editor-dialog')?.open ||
-          $('master-dialog')?.open || $('repertoire-dialog')?.open || $('lab-dialog')?.open) return;
+          $('master-dialog')?.open || $('repertoire-dialog')?.open || $('lab-dialog')?.open || $('glossary-dialog')?.open) return;
       if (e.key === 'Escape' && this.preview) { e.preventDefault(); this.exitPreview(); return; }
       if (e.key === ' ' && this.demoMode) { e.preventDefault(); this.toggleDemoPlay(); return; }
       if (this.preview) {
@@ -520,6 +544,9 @@ class XiangqiTrainer extends XiangqiBoard {
     if (this.rushState?.timer) clearInterval(this.rushState.timer);
     clearTimeout(this.arenaTimer);
     this.arenaTimer = null;
+    clearTimeout(this.glossaryDemoTimer);
+    this.glossaryDemoTimer = null;
+    this.glossaryDemoArrow = null;
     this.arenaState = null;
     if (this.exploreSession && !this.exploreSession.finishedAt) this.exploreSession.stopped = true;
     this.exploreSession = null;
@@ -2419,6 +2446,10 @@ class XiangqiTrainer extends XiangqiBoard {
       ? this.bookMove()
       : null;
     if (bookGuideMove) this.drawArrow(bookGuideMove, true, 'preview');
+    if (this.glossaryDemoArrow) this.drawArrow(this.glossaryDemoArrow, true, 'preview');
+    if (this.demoMode === 'book' && !this.preview && this.cursor < this.history.length && this.history[this.cursor]?.uci) {
+      this.drawArrow(this.history[this.cursor].uci, true, 'preview');
+    }
 
     if (this.demoPlaying) {
       const p = document.createElement('p');
@@ -4371,6 +4402,170 @@ class XiangqiTrainer extends XiangqiBoard {
     }
   }
 
+  // ===== Glossary & Beginner Visual Guide =====
+  renderGlossaryDialog() {
+    const tabsEl = $('glossary-tabs');
+    const listEl = $('glossary-list');
+    if (!listEl || typeof XIANGQI_GLOSSARY === 'undefined') return;
+
+    if (tabsEl && typeof GLOSSARY_CATEGORIES !== 'undefined') {
+      tabsEl.replaceChildren();
+      for (const cat of GLOSSARY_CATEGORIES) {
+        const count = cat.id === 'all'
+          ? XIANGQI_GLOSSARY.length
+          : XIANGQI_GLOSSARY.filter(item => item.category === cat.id).length;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `filter-tab ${this.glossaryCategory === cat.id ? 'active' : ''}`;
+        btn.dataset.glossaryCat = cat.id;
+        btn.textContent = `${cat.label} (${count})`;
+        tabsEl.appendChild(btn);
+      }
+    }
+
+    const q = (this.glossaryQuery || '').trim().toLowerCase();
+    const catLabelMap = Object.fromEntries((typeof GLOSSARY_CATEGORIES !== 'undefined' ? GLOSSARY_CATEGORIES : []).map(c => [c.id, c.label]));
+    const items = XIANGQI_GLOSSARY.filter(item => {
+      if (this.glossaryCategory !== 'all' && item.category !== this.glossaryCategory) return false;
+      if (!q) return true;
+      return `${item.term} ${item.alias || ''} ${item.summary} ${item.moveRule || ''} ${item.callExample || ''} ${item.tip || ''}`.toLowerCase().includes(q);
+    });
+
+    if ($('glossary-count')) $('glossary-count').textContent = `显示 ${items.length} / ${XIANGQI_GLOSSARY.length} 条`;
+    listEl.replaceChildren();
+    if (!items.length) {
+      const p = document.createElement('p');
+      p.className = 'subtle';
+      p.textContent = '没有找到匹配的术语，换个关键词（如“卧槽”“屏风马”“平炮”“前车”）试试。';
+      listEl.appendChild(p);
+      return;
+    }
+
+    for (const item of items) {
+      const card = document.createElement('article');
+      card.className = 'mistake-item glossary-card';
+
+      const info = document.createElement('div');
+      info.className = 'glossary-card-info';
+      const head = document.createElement('div');
+      head.className = 'glossary-card-head';
+      const title = document.createElement('strong');
+      title.textContent = item.term;
+      const tag = document.createElement('span');
+      tag.className = 'variation-tag';
+      tag.textContent = catLabelMap[item.category] || item.category;
+      head.append(title, tag);
+      if (item.alias) {
+        const alias = document.createElement('span');
+        alias.className = 'glossary-alias';
+        alias.textContent = item.alias;
+        head.appendChild(alias);
+      }
+
+      const summary = document.createElement('p');
+      summary.className = 'glossary-summary';
+      summary.textContent = item.summary;
+
+      info.append(head, summary);
+      if (item.moveRule) {
+        const ruleP = document.createElement('p');
+        ruleP.className = 'glossary-rule';
+        ruleP.textContent = `✅ 规则允许：${item.moveRule}`;
+        info.appendChild(ruleP);
+      }
+      if (item.callExample) {
+        const callP = document.createElement('p');
+        callP.className = 'glossary-call';
+        callP.textContent = `🗣 双方步骤称呼：${item.callExample}`;
+        info.appendChild(callP);
+      }
+      if (item.tip) {
+        const tip = document.createElement('p');
+        tip.className = 'glossary-tip';
+        tip.textContent = `📌 要点：${item.tip}`;
+        info.appendChild(tip);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'glossary-actions';
+      if (item.courseId) {
+        const btnCourse = document.createElement('button');
+        btnCourse.type = 'button';
+        btnCourse.className = 'button primary small-btn';
+        btnCourse.textContent = '▶ 慢速演示此开局（2.5秒/步）';
+        btnCourse.onclick = () => {
+          $('glossary-dialog')?.close();
+          this.demoSpeed = 2500;
+          if ($('demo-speed')) $('demo-speed').value = '2500';
+          if ($('book-select')) $('book-select').value = item.courseId;
+          this.startBookDemo(false);
+          this.toast('已按 2.5 秒/步新手慢速演示，每步先用金色箭头预告落点再走子（空格可随时暂停）。');
+        };
+        actions.appendChild(btnCourse);
+      }
+      if (item.drillId) {
+        const btnDrill = document.createElement('button');
+        btnDrill.type = 'button';
+        btnDrill.className = 'button primary small-btn';
+        btnDrill.textContent = '⚔ 立刻练这道杀法';
+        btnDrill.onclick = () => {
+          $('glossary-dialog')?.close();
+          this.startDrill(item.drillId);
+        };
+        actions.appendChild(btnDrill);
+      }
+      if (item.demoFen) {
+        const btnBoard = document.createElement('button');
+        btnBoard.type = 'button';
+        btnBoard.className = 'button small-btn';
+        btnBoard.textContent = item.demoMove ? '♟ 搬到主棋盘慢速演示' : '♟ 搬到主棋盘试走';
+        btnBoard.onclick = () => this.openGlossaryOnBoard(item);
+        actions.appendChild(btnBoard);
+      }
+      info.appendChild(actions);
+      card.appendChild(info);
+
+      if (item.demoFen && typeof renderMiniBoardSVG === 'function') {
+        const thumb = document.createElement('button');
+        thumb.type = 'button';
+        thumb.className = 'explore-leaf-thumb';
+        thumb.title = '点击搬到主棋盘亲自试走（右键可保存图谱）';
+        thumb.onclick = () => this.openGlossaryOnBoard(item);
+        const img = document.createElement('img');
+        img.alt = `${item.term} 象棋图谱`;
+        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(renderMiniBoardSVG(item.demoFen, item.demoMove));
+        thumb.appendChild(img);
+        card.appendChild(thumb);
+      }
+
+      listEl.appendChild(card);
+    }
+  }
+
+  openGlossaryOnBoard(item) {
+    if (!item?.demoFen) return;
+    $('glossary-dialog')?.close();
+    this.startCustomPosition(item.demoFen, 'free', item.term);
+    if (item.demoMove && this.legalMoves().includes(item.demoMove)) {
+      const moveName = this.notation(item.demoMove);
+      this.glossaryDemoArrow = item.demoMove;
+      this.renderAnalysis();
+      this.toast(`术语演示「${item.term}」：先看棋盘金色箭头（准备走 ${moveName}），约 2 秒后自动落子…`);
+      const targetFen = this.toFEN();
+      clearTimeout(this.glossaryDemoTimer);
+      this.glossaryDemoTimer = setTimeout(() => {
+        this.glossaryDemoTimer = null;
+        if (this.toFEN() !== targetFen || !this.glossaryDemoArrow) return;
+        const uci = this.glossaryDemoArrow;
+        this.glossaryDemoArrow = null;
+        if (this.legalMoves().includes(uci)) {
+          this.commit(uci, 'book');
+          this.toast(`已演示「${item.term}」：${moveName}（高亮框标出了起止位置，右侧可查看三段讲解）`);
+        }
+      }, 1800);
+    }
+  }
+
   // ===== v1.6.0 LAN / Mobile Network Info =====
   async refreshLanInfo() {
     const box = $('lan-info-box');
@@ -4705,7 +4900,7 @@ class XiangqiTrainer extends XiangqiBoard {
     this.hintsVisible = Boolean(data.hintsVisible);
     this.soundEnabled = data.soundEnabled !== false;
     this.bookGuideArrow = data.bookGuideArrow !== false;
-    this.demoSpeed = [600, 1000, 2000, 3000].includes(data.demoSpeed) ? data.demoSpeed : 1000;
+    this.demoSpeed = [600, 1000, 2000, 2500, 3000].includes(data.demoSpeed) ? data.demoSpeed : 1000;
     this.courseId = this.mode === 'book' && OPENING_COURSES.some(c => c.id === data.courseId && c.id === this.book.id && positionKey(c.fen) === positionKey(data.rootFen)) ? data.courseId : null;
     const activeCourse = OPENING_COURSES.find(c => c.id === this.courseId);
     this.courseVariationId = activeCourse?.variations?.some(v => v.id === data.courseVariationId) ? data.courseVariationId : null;

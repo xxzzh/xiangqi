@@ -20,13 +20,14 @@
       </div>
     </div>
     <div class="header-meta">
+      <button id="btn-glossary" class="pill-button glossary-pill" type="button" title="新手入门基础、棋谱术语与经典阵型/杀法图谱">📖 术语谱</button>
       <button id="btn-lab" class="pill-button lab-pill" type="button" title="变招穷尽测评、AI自动对弈、截图识盘、实体棋盘陪练与手机联动">🔬 测评与视觉</button>
       <button id="btn-repertoire" class="pill-button repertoire-pill" type="button" title="个人开局武器库与 SM-2 记忆抽考">📚 武器库 <b id="repertoire-due-badge">0</b></button>
       <button id="btn-masters" class="pill-button" type="button" title="经典名局库 · 猜大师下一手训练">🎯 猜大师</button>
       <button id="btn-editor" class="pill-button" type="button" title="自由摆棋、导入残局拆棋或存为自定义习题">🧩 自由摆棋</button>
       <button id="btn-growth" class="pill-button growth-pill" type="button" title="查看今日涨棋计划、六维雷达与段位评估">📈 今日计划 <b id="growth-badge">0/3</b></button>
       <button id="btn-sound" class="pill-button" type="button" aria-pressed="true" title="开关走棋音效">🔊 音效开</button>
-      <span class="local-badge">v1.6.1 · 本地训练</span>
+      <span class="local-badge">v1.6.2 · 本地训练</span>
       <span id="engine-status" role="status">正在连接皮卡鱼…</span>
     </div>
   </header>
@@ -147,6 +148,7 @@
             <option value="600">较快 · 0.6秒</option>
             <option value="1000" selected>标准 · 1秒</option>
             <option value="2000">慢速 · 2秒</option>
+            <option value="2500">新手慢速 · 2.5秒</option>
             <option value="3000">精读 · 3秒</option>
           </select>
           <button id="btn-demo-restart" class="button small-btn" type="button">↺ 重播</button>
@@ -620,6 +622,23 @@
   <div id="repertoire-list" class="mistake-list"></div>
 </dialog>
 
+<dialog id="glossary-dialog" class="lab-dialog">
+  <form method="dialog" class="dialog-header">
+    <h2>📖 象棋术语谱 · 新手入门与经典图鉴</h2>
+    <button class="icon-button" aria-label="关闭术语谱">×</button>
+  </form>
+  <div class="glossary-intro">
+    <strong>中国象棋通用入门与术语速查：</strong>
+    <span>① 先看「棋子走法与规则」掌握 7 种棋子走法与红黑报招 → ② 翻看经典开局、中盘术语与杀法图谱 → ③ 点「慢速演示」会先用金色箭头预告落点再慢速走子，新手也能一眼看清。</span>
+  </div>
+  <div class="glossary-toolbar">
+    <input id="glossary-search" type="search" placeholder="搜索棋子、走法或术语（如：马怎么走、炮、进退平、盘河马、卧槽马、屏风马…）" aria-label="搜索象棋术语">
+    <span id="glossary-count" class="micro">共 50 条</span>
+  </div>
+  <div id="glossary-tabs" class="filter-tabs" role="tablist"></div>
+  <div id="glossary-list" class="mistake-list glossary-list"></div>
+</dialog>
+
 <dialog id="lab-dialog" class="lab-dialog">
   <form method="dialog" class="dialog-header">
     <h2>🔬 内部测评实验室 · 视觉识盘 · 手机联动</h2>
@@ -800,6 +819,7 @@
 <script src="repertoire.js"></script>
 <script src="masters.js"></script>
 <script src="lab.js"></script>
+<script src="glossary.js"></script>
 <script src="vision.js"></script>
 <script src="game.js"></script>
 <script src="editor.js"></script>
