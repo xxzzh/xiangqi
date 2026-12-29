@@ -1267,22 +1267,21 @@ class XiangqiTrainer extends XiangqiBoard {
     $('demo-label').textContent = `${statusText} · ${title}（第 ${step} / ${total} 手）`;
 
     let note = `每隔 ${(this.demoSpeed / 1000).toFixed(this.demoSpeed % 1000 === 0 ? 0 : 1)} 秒自动走出红黑双方下一步（按空格可暂停/继续）。`;
+    const rationaleBox = $('demo-rationale');
+    if (rationaleBox) { rationaleBox.replaceChildren(); rationaleBox.hidden = true; }
     if (step > 0) {
       const m = this.history[step - 1];
       const who = isRed(m.piece) ? '红方' : '黑方';
       const lessonStep = this.demoMode === 'book' ? cState?.activeSteps?.[step - 1] : null;
-      if (lessonStep) {
-        note = `${who} ${m.name}（${lessonStep.title}）：${lessonStep.why}`;
-      } else {
+      note = lessonStep ? `第 ${step} 手 · ${who} ${m.name}（${lessonStep.title}）` : `第 ${step} 手 · ${who} ${m.name}`;
+      if (rationaleBox && typeof explainMoveRationale === 'function') {
         try {
-          const fact = moveFacts(m.fen, m.uci)[0] || '';
-          note = `${who} ${m.name}：${fact}`;
-        } catch {
-          note = `${who} ${m.name}`;
-        }
+          const rat = explainMoveRationale(m.fen, m.uci, { lessonStep });
+          this.fillRationaleBox(rationaleBox, rat);
+        } catch {}
       }
     } else if (this.demoMode === 'book') {
-      note = `准备从第 1 手开始自动演示（共 ${total} 手），右侧同步显示每一步的走棋意图。`;
+      note = `准备从第 1 手开始自动演示（共 ${total} 手），每步自动解读“为啥走这里 / 为啥不吃子 / 有何好处”。`;
     }
     $('demo-step-note').textContent = note;
     $('btn-demo-toggle').textContent = this.demoPlaying ? '⏸ 暂停' : step >= total ? '▶ 再演一遍' : '▶ 继续演示';
@@ -2514,11 +2513,32 @@ class XiangqiTrainer extends XiangqiBoard {
     return i;
   }
 
+  fillRationaleBox(container, rat) {
+    if (!container || !rat) return;
+    container.replaceChildren();
+    const rows = [
+      { label: '💡 为啥走这里：', text: rat.why, cls: '' },
+      { label: rat.hasSkippedCapture ? '🛡 为啥不吃对方的棋：' : '🛡 吃子判断：', text: rat.whyNotCapture, cls: rat.hasSkippedCapture ? 'anti-greed' : '' },
+      { label: '✨ 走这里的好处：', text: (rat.benefits || []).join(' '), cls: '' }
+    ].filter(r => r.text);
+    if (!rows.length) { container.hidden = true; return; }
+    for (const r of rows) {
+      const div = document.createElement('div');
+      div.className = `rationale-row ${r.cls}`;
+      const strong = document.createElement('strong');
+      strong.textContent = r.label;
+      div.append(strong, document.createTextNode(r.text));
+      container.appendChild(div);
+    }
+    container.hidden = false;
+  }
+
   renderCoach() {
     const el = $('coach-text'), i = this.coachIndex();
     $('btn-save-mistake').disabled = i < 0 || Boolean(this.activeDrillId);
     $('move-grade').hidden = i < 0 || Boolean(this.activeDrillId);
     $('move-facts').replaceChildren();
+    if ($('coach-rationale')) { $('coach-rationale').replaceChildren(); $('coach-rationale').hidden = true; }
     if ($('move-motifs')) { $('move-motifs').replaceChildren(); $('move-motifs').hidden = true; }
     if ($('move-note-wrap')) $('move-note-wrap').hidden = i < 0 || Boolean(this.activeDrillId);
     if ($('move-note-input') && i >= 0) $('move-note-input').value = this.moveNotes[i + 1] || '';
@@ -2560,6 +2580,15 @@ class XiangqiTrainer extends XiangqiBoard {
             $('move-motifs').appendChild(chip);
           }
         }
+      } catch {}
+    }
+
+    if ($('coach-rationale') && typeof explainMoveRationale === 'function') {
+      try {
+        const cState = this.courseState();
+        const lessonStep = cState?.activeSteps?.[i] || null;
+        const rat = explainMoveRationale(m.fen, m.uci, { lessonStep });
+        this.fillRationaleBox($('coach-rationale'), rat);
       } catch {}
     }
 
@@ -4068,10 +4097,13 @@ class XiangqiTrainer extends XiangqiBoard {
     this.playSound('success');
   }
 
-  loadExploreIntoReader() {
+  loadExploreIntoReader(targetNodeId = null) {
     if (!this.exploreSession?.tree || this.exploreSession.tree.countNodes() === 0) return;
     $('lab-dialog')?.close();
     this.loadImportedTree(this.exploreSession.tree);
+    if (targetNodeId && this.exploreSession.tree.nodes[targetNodeId]) {
+      this.switchTreeBranch(targetNodeId);
+    }
   }
 
   exportExplorePGN() {
@@ -4117,15 +4149,60 @@ class XiangqiTrainer extends XiangqiBoard {
     }
     if (sum && this.lastExploreReport) {
       sum.replaceChildren();
-      for (const leaf of this.lastExploreReport.leaves.slice(0, 20)) {
+      for (const [idx, leaf] of this.lastExploreReport.leaves.slice(0, 20).entries()) {
         const item = document.createElement('article');
-        item.className = 'mistake-item';
+        item.className = 'mistake-item explore-leaf-item';
+
+        const info = document.createElement('div');
+        info.className = 'explore-leaf-info';
+        const head = document.createElement('div');
+        head.className = 'explore-leaf-head';
+        const badge = document.createElement('span');
+        badge.className = 'variation-tag';
+        badge.textContent = `变化 ${idx + 1}`;
+        const scoreTag = document.createElement('span');
+        scoreTag.className = 'explore-leaf-score';
+        scoreTag.textContent = leaf.comment || '无终端评分';
+        head.append(badge, scoreTag);
+
         const title = document.createElement('strong');
+        title.className = 'explore-leaf-line';
         title.textContent = leaf.line;
-        const desc = document.createElement('p');
-        desc.className = 'subtle';
-        desc.textContent = leaf.comment || '无终端评分';
-        item.append(title, desc);
+
+        info.append(head, title);
+        if (leaf.ucis?.length && typeof explainMoveRationale === 'function' && this.exploreSession?.tree) {
+          try {
+            const firstUci = leaf.ucis[0];
+            const rat = explainMoveRationale(this.exploreSession.tree.rootFen, firstUci);
+            const ratP = document.createElement('p');
+            ratP.className = 'explore-leaf-rationale';
+            ratP.textContent = `💡 ${rat.why}${rat.hasSkippedCapture ? ` ｜ 🛡 ${rat.whyNotCapture}` : ''}${rat.benefits?.[0] ? ` ｜ ✨ ${rat.benefits[0]}` : ''}`;
+            info.appendChild(ratP);
+          } catch {}
+        }
+
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'text-button explore-leaf-btn';
+        openBtn.textContent = '在主棋盘查看此分支 ↗';
+        openBtn.onclick = () => this.loadExploreIntoReader(leaf.nodeId);
+        info.appendChild(openBtn);
+
+        item.appendChild(info);
+
+        if (leaf.fen && typeof renderMiniBoardSVG === 'function') {
+          const thumbWrap = document.createElement('button');
+          thumbWrap.type = 'button';
+          thumbWrap.className = 'explore-leaf-thumb';
+          thumbWrap.title = '点击在主棋盘定位到此局面（右键可保存局面图）';
+          thumbWrap.onclick = () => this.loadExploreIntoReader(leaf.nodeId);
+          const img = document.createElement('img');
+          img.alt = `变化 ${idx + 1} 终局示意图：${leaf.line}`;
+          img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(renderMiniBoardSVG(leaf.fen, leaf.lastMove));
+          thumbWrap.appendChild(img);
+          item.appendChild(thumbWrap);
+        }
+
         sum.appendChild(item);
       }
     }

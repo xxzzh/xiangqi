@@ -82,6 +82,9 @@
     const leafSummaries = leaves.map(leaf => {
       const path = tree.getPath(leaf.id).slice(1);
       return {
+        nodeId: leaf.id,
+        fen: leaf.fen,
+        lastMove: leaf.uci,
         line: path.map(n => n.name).join(' → '),
         ucis: path.map(n => n.uci),
         comment: leaf.comment || ''
@@ -360,6 +363,66 @@
     }
   }
 
+  // ===== 6. Mini Xiangqi Board SVG Thumbnail Renderer =====
+  function renderMiniBoardSVG(fen, lastMoveUci = null) {
+    const g = new XiangqiRules(fen);
+    const padX = 14, padY = 14, cell = 19;
+    const width = padX * 2 + cell * 8;
+    const height = padY * 2 + cell * 9;
+    const px = c => padX + c * cell;
+    const py = r => padY + r * cell;
+    const parts = [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">`,
+      `<rect x="0" y="0" width="${width}" height="${height}" rx="8" fill="#f4e4c4" stroke="#cbb58b" stroke-width="1.5"/>`,
+      `<rect x="${padX - 3}" y="${padY - 3}" width="${cell * 8 + 6}" height="${cell * 9 + 6}" fill="none" stroke="#8a6c45" stroke-width="1.2"/>`
+    ];
+    for (let r = 0; r < 10; r++) {
+      parts.push(`<line x1="${px(0)}" y1="${py(r)}" x2="${px(8)}" y2="${py(r)}" stroke="#9c7e54" stroke-width="0.9"/>`);
+    }
+    for (let c = 0; c < 9; c++) {
+      if (c === 0 || c === 8) {
+        parts.push(`<line x1="${px(c)}" y1="${py(0)}" x2="${px(c)}" y2="${py(9)}" stroke="#9c7e54" stroke-width="0.9"/>`);
+      } else {
+        parts.push(`<line x1="${px(c)}" y1="${py(0)}" x2="${px(c)}" y2="${py(4)}" stroke="#9c7e54" stroke-width="0.9"/>`);
+        parts.push(`<line x1="${px(c)}" y1="${py(5)}" x2="${px(c)}" y2="${py(9)}" stroke="#9c7e54" stroke-width="0.9"/>`);
+      }
+    }
+    // Palaces
+    parts.push(`<line x1="${px(3)}" y1="${py(0)}" x2="${px(5)}" y2="${py(2)}" stroke="#9c7e54" stroke-width="0.8"/>`);
+    parts.push(`<line x1="${px(5)}" y1="${py(0)}" x2="${px(3)}" y2="${py(2)}" stroke="#9c7e54" stroke-width="0.8"/>`);
+    parts.push(`<line x1="${px(3)}" y1="${py(7)}" x2="${px(5)}" y2="${py(9)}" stroke="#9c7e54" stroke-width="0.8"/>`);
+    parts.push(`<line x1="${px(5)}" y1="${py(7)}" x2="${px(3)}" y2="${py(9)}" stroke="#9c7e54" stroke-width="0.8"/>`);
+    // River text
+    parts.push(`<text x="${px(2)}" y="${py(4.5) + 3.5}" text-anchor="middle" font-size="8.5" fill="#8b6f47" font-family="SimSun,serif">楚河</text>`);
+    parts.push(`<text x="${px(6)}" y="${py(4.5) + 3.5}" text-anchor="middle" font-size="8.5" fill="#8b6f47" font-family="SimSun,serif">汉界</text>`);
+
+    // Last move highlight & arrow
+    let fromSq = null, toSq = null;
+    if (typeof lastMoveUci === 'string' && /^[a-i][0-9][a-i][0-9]$/.test(lastMoveUci)) {
+      const fc = lastMoveUci.charCodeAt(0) - 97, fr = 9 - Number(lastMoveUci[1]);
+      const tc = lastMoveUci.charCodeAt(2) - 97, tr = 9 - Number(lastMoveUci[3]);
+      fromSq = [fr, fc];
+      toSq = [tr, tc];
+      parts.push(`<circle cx="${px(fc)}" cy="${py(fr)}" r="4.2" fill="rgba(185,145,83,0.45)" stroke="#b99153" stroke-width="1"/>`);
+      parts.push(`<line x1="${px(fc)}" y1="${py(fr)}" x2="${px(tc)}" y2="${py(tr)}" stroke="#b99153" stroke-width="2.2" stroke-linecap="round" opacity="0.82"/>`);
+    }
+
+    // Pieces
+    for (let r = 0; r < 10; r++) {
+      for (let c = 0; c < 9; c++) {
+        const piece = g.board[r][c];
+        if (!piece) continue;
+        const red = isRed(piece);
+        const isDest = toSq && toSq[0] === r && toSq[1] === c;
+        const cx = px(c), cy = py(r);
+        parts.push(`<circle cx="${cx}" cy="${cy}" r="8.2" fill="#fdf8ea" stroke="${isDest ? '#d48a1f' : red ? '#ae4a3c' : '#2c423d'}" stroke-width="${isDest ? '1.8' : '1.1'}"/>`);
+        parts.push(`<text x="${cx}" y="${cy + 3.4}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${red ? '#b13a2d' : '#1f332f'}" font-family="SimSun,Noto Serif SC,serif">${PIECE_CHARS[piece] || piece}</text>`);
+      }
+    }
+    parts.push('</svg>');
+    return parts.join('');
+  }
+
   const api = {
     formatEvalNote,
     selectExploreCandidates,
@@ -374,7 +437,8 @@
     cellVisualDelta,
     detectPhysicalMove,
     formatMoveSpeech,
-    speakMoveZh
+    speakMoveZh,
+    renderMiniBoardSVG
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else Object.assign(root, api);

@@ -561,10 +561,213 @@
     return { elo, rank, composite: Math.round(composite), axes };
   }
 
+  const RATIONALE_VALUE = { K: 10000, R: 900, C: 450, N: 400, A: 200, B: 200, P: 150 };
+  const RATIONALE_NAME = {
+    K: '老帅', A: '仕', B: '相', N: '马', R: '车', C: '炮', P: '兵',
+    k: '老将', a: '士', b: '象', n: '马', r: '车', c: '炮', p: '卒'
+  };
+
+  function explainMoveRationale(fen, uci, { lessonStep = null } = {}) {
+    const before = new XiangqiRules(fen);
+    const side = before.turn;
+    const moverRed = side === 'w';
+    const [fromR, fromC, toR, toC] = coordinates(uci);
+    const movingPiece = before.board[fromR][fromC];
+    if (!movingPiece) return { why: '', whyNotCapture: '', benefits: [], hasSkippedCapture: false };
+
+    const movedType = movingPiece.toUpperCase();
+    const escapingCheck = before.isKingExposed(moverRed ? 'K' : 'k');
+    const beforeLegal = before.legalMoves();
+    const wasThreatened = (() => {
+      const oppTurn = new XiangqiRules(fen);
+      oppTurn.turn = moverRed ? 'b' : 'w';
+      return oppTurn.isUnderAttack(fromR, fromC, movingPiece);
+    })();
+
+    const after = new XiangqiRules(fen);
+    const move = after.play(uci);
+    const givingCheck = after.isKingExposed(after.turn === 'w' ? 'K' : 'k');
+
+    // 1. Why play here?
+    let why = '';
+    if (lessonStep?.why) {
+      why = lessonStep.why;
+    } else if (escapingCheck) {
+      why = `当前正被对方将军，${move.name}第一时间化解险情、保护${moverRed ? '老帅' : '老将'}安全。`;
+    } else if (move.captured) {
+      const capName = RATIONALE_NAME[move.captured] || rules.PIECE_CHARS[move.captured];
+      const oppRecaps = after.legalMoves().filter(m => { const [, , r, c] = coordinates(m); return r === toR && c === toC; });
+      why = oppRecaps.length
+        ? `${move.name}主动吃掉对方${capName}展开交换，消除对方威胁并改善我方子力位置。`
+        : `${move.name}直接吃掉对方无根保护的${capName}，稳稳扩大子力优势。`;
+    } else if (givingCheck) {
+      why = `${move.name}直接抢先将军，迫使对方被动应将，把进攻节奏牢牢握在手里。`;
+    } else if (wasThreatened && 'RNC'.includes(movedType)) {
+      why = `原位置的${RATIONALE_NAME[movingPiece]}正遭对方威胁，走${move.name}及时避险并寻找更活跃的进攻点。`;
+    } else if (movedType === 'C' && toC === 4) {
+      why = `${move.name}架中炮抢占中路制高点，直接威慑对方中路防线与将门。`;
+    } else if (movedType === 'R') {
+      if (moverRed ? toR <= 3 : toR >= 6) why = `${move.name}把主力大车开入对方腹地，压制对方兵卒林线和马路。`;
+      else if (moverRed ? toR === 5 : toR === 4) why = `${move.name}升车巡河控制河口要道，既守住己方防线又方便横向支援两翼。`;
+      else if (toC === 3 || toC === 5) why = `${move.name}抢占肋道要害，直指对方九宫薄弱处。`;
+      else why = `${move.name}尽快出动主力大车，打开大通道争夺先手。`;
+    } else if (movedType === 'N') {
+      if (toC === 2 || toC === 6) why = `${move.name}跳正马既护住中路，又为底线大车让开出路，攻守均衡。`;
+      else why = `${move.name}调马避开对方压制，为后续出车或联攻创造空间。`;
+    } else if (movedType === 'P') {
+      const crossed = moverRed ? toR <= 4 : toR >= 5;
+      why = crossed
+        ? `${move.name}推进过河${moverRed ? '兵' : '卒'}逼近对方阵地，配合大子压缩对方防守空间。`
+        : `${move.name}挺兵活通马路，拓展河沿控制权并制约对方出子。`;
+    } else if (movedType === 'A' || movedType === 'B') {
+      why = `${move.name}补强九宫中路防守，提前化解对方中炮和大车的潜在突袭。`;
+    } else {
+      why = `${move.name}调整子力位置，改善阵形协同并伺机组织下一波攻势。`;
+    }
+
+    // 2. Why NOT capture opponent's piece instead of playing here?
+    let whyNotCapture = '';
+    let hasSkippedCapture = false;
+    const captureOptions = beforeLegal
+      .filter(m => m !== uci)
+      .map(m => {
+        const [sr, sc, dr, dc] = coordinates(m);
+        const target = before.board[dr][dc];
+        if (!target || isRed(target) === moverRed) return null;
+        const mover = before.board[sr][sc];
+        return {
+          uci: m,
+          name: before.notation(m),
+          mover,
+          target,
+          moverVal: RATIONALE_VALUE[mover.toUpperCase()] || 100,
+          targetVal: RATIONALE_VALUE[target.toUpperCase()] || 100,
+          dr, dc
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.targetVal - a.targetVal || a.moverVal - b.moverVal);
+
+    const playedCapVal = move.captured ? (RATIONALE_VALUE[move.captured.toUpperCase()] || 100) : 0;
+    const meaningfulSkip = captureOptions.find(opt => !move.captured || opt.targetVal > playedCapVal);
+
+    if (meaningfulSkip) {
+      hasSkippedCapture = true;
+      const capName = RATIONALE_NAME[meaningfulSkip.target] || rules.PIECE_CHARS[meaningfulSkip.target];
+      const moverName = RATIONALE_NAME[meaningfulSkip.mover] || rules.PIECE_CHARS[meaningfulSkip.mover];
+      const sim = new XiangqiRules(fen);
+      sim.play(meaningfulSkip.uci);
+      const replies = sim.legalMoves();
+      const recaps = replies.filter(rm => { const [, , rr, rc] = coordinates(rm); return rr === meaningfulSkip.dr && rc === meaningfulSkip.dc; });
+      const checkReplies = replies.filter(rm => {
+        const s2 = new XiangqiRules(sim.toFEN());
+        s2.play(rm);
+        return s2.isKingExposed(moverRed ? 'K' : 'k');
+      });
+      const counterBigCap = replies
+        .map(rm => {
+          const [, , rr, rc] = coordinates(rm);
+          const victim = sim.board[rr][rc];
+          if (!victim || isRed(victim) !== moverRed) return null;
+          return { name: sim.notation(rm), victim, val: RATIONALE_VALUE[victim.toUpperCase()] || 100 };
+        })
+        .filter(x => x && x.val > meaningfulSkip.targetVal)
+        .sort((a, b) => b.val - a.val)[0];
+
+      if (recaps.length && meaningfulSkip.moverVal > meaningfulSkip.targetVal) {
+        const recapName = sim.notation(recaps[0]);
+        whyNotCapture = `不急着走 ${meaningfulSkip.name} 吃对方${capName}：该子有根保护，若用${moverName}贪吃会被对方 ${recapName} 立刻反吃，以大换小反亏！`;
+      } else if (counterBigCap) {
+        whyNotCapture = `放弃走 ${meaningfulSkip.name} 贪吃对方${capName}：一旦贪吃，对方可借机走 ${counterBigCap.name} 反吃我方更贵的${RATIONALE_NAME[counterBigCap.victim]}，得不偿失！`;
+      } else if (checkReplies.length) {
+        whyNotCapture = `没有走 ${meaningfulSkip.name} 吃对方${capName}：贪吃会给对方留下 ${sim.notation(checkReplies[0])} 反将的先手，反而陷入被动！`;
+      } else if (recaps.length) {
+        whyNotCapture = `没有急着走 ${meaningfulSkip.name} 兑掉对方${capName}：对方有子回吃，保留主力抢占主动位置比盲目兑子更有威胁。`;
+      } else {
+        const priority = givingCheck ? '先手将军' : wasThreatened ? `先救回受威胁的${RATIONALE_NAME[movingPiece]}` : '抢先出动大子、抢占要道';
+        whyNotCapture = `没有急着走 ${meaningfulSkip.name} 贪吃对方${capName}：此时${priority}比贪吃一子更具战略价值。`;
+      }
+    } else if (move.captured) {
+      const capName = RATIONALE_NAME[move.captured] || rules.PIECE_CHARS[move.captured];
+      const oppRecaps = after.legalMoves().filter(m => { const [, , r, c] = coordinates(m); return r === toR && c === toC; });
+      whyNotCapture = oppRecaps.length
+        ? `此处果断吃掉对方${capName}：虽有换子，但能有效削弱对方攻势并抢得有利阵形。`
+        : `此处果断吃掉对方${capName}：该子缺少保护，直接吃子扩大优势最划算。`;
+    } else {
+      whyNotCapture = '当前盘面暂无可直接白吃的对方棋子，优先布局争先、把大子调到好位置。';
+    }
+
+    // 3. Concrete benefits of playing here
+    const benefits = [];
+    const motifs = detectPositionMotifs(fen, uci).filter(m => m.tone !== 'warn');
+    for (const m of motifs.slice(0, 2)) {
+      benefits.push(`${m.tag}：${m.detail}`);
+    }
+
+    // Check newly attacked enemy major pieces & newly defended friendly pieces
+    const nextMovesFromTo = after.getValidMoves(toR, toC);
+    const enemyTargets = [];
+    for (const [nr, nc] of nextMovesFromTo) {
+      const t = after.board[nr][nc];
+      if (t && isRed(t) !== moverRed && 'RNC'.includes(t.toUpperCase())) {
+        const n = RATIONALE_NAME[t] || rules.PIECE_CHARS[t];
+        if (!enemyTargets.includes(n)) enemyTargets.push(n);
+      }
+    }
+    if (enemyTargets.length && !benefits.some(b => b.includes('威胁') || b.includes('双攻'))) {
+      benefits.push(`直接瞄准对方${enemyTargets.join('、')}，迫使对方分心防守。`);
+    }
+
+    // Check friendly pieces protected by the newly arrived piece
+    const defendedAllies = [];
+    for (let r = 0; r < 10; r++) {
+      for (let c = 0; c < 9; c++) {
+        if (r === toR && c === toC) continue;
+        const ally = after.board[r][c];
+        if (!ally || isRed(ally) !== moverRed || !'RNCP'.includes(ally.toUpperCase())) continue;
+        const probe = new XiangqiRules(after.toFEN());
+        probe.board[r][c] = moverRed ? 'p' : 'P';
+        if (probe.getValidMoves(toR, toC).some(([mr, mc]) => mr === r && mc === c)) {
+          const n = RATIONALE_NAME[ally] || rules.PIECE_CHARS[ally];
+          if (!defendedAllies.includes(n)) defendedAllies.push(n);
+        }
+      }
+    }
+    if (defendedAllies.length) {
+      benefits.push(`同时为己方${defendedAllies.slice(0, 2).join('、')}提供保护，子力彼此照应更扎实。`);
+    }
+
+    // Mobility / channel opening check
+    const afterSameTurn = new XiangqiRules(after.toFEN());
+    afterSameTurn.turn = side;
+    const mobilityGain = afterSameTurn.legalMoves().length - beforeLegal.length;
+    if (mobilityGain >= 4) {
+      benefits.push(`显著打开子力通道（己方可选路线增加 ${mobilityGain} 路），后续出子更流畅。`);
+    }
+
+    // Check landing square safety
+    const oppCapturers = after.legalMoves().filter(m => { const [, , r, c] = coordinates(m); return r === toR && c === toC; });
+    if (!oppCapturers.length && benefits.length < 3) {
+      benefits.push('落点稳固安全，不会给对方白吃或借机捉子的机会。');
+    }
+
+    if (lessonStep?.avoid && benefits.length < 3) {
+      benefits.push(`注意：${lessonStep.avoid}`);
+    }
+
+    return {
+      why,
+      whyNotCapture,
+      hasSkippedCapture,
+      benefits: benefits.slice(0, 3)
+    };
+  }
+
   const api = {
     SPARRING_STRENGTHS,
     TIME_CONTROLS,
     moveFacts,
+    explainMoveRationale,
     moveAssessment,
     evaluateMistakeAttempt,
     pickSparringMove,

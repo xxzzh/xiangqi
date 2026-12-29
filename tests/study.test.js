@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {XiangqiRules,START_FEN}=require('../public/rules');
-const {moveFacts,moveAssessment,evaluateMistakeAttempt,pickSparringMove,summarizeGameReview,shouldTriggerBlunderBrake,detectWeakPhase,detectPositionMotifs,buildTrainingPlan,computeSkillProfile,createStudyEntry,validateStudyEntry,addStudyEntry}=require('../public/study');
+const {moveFacts,explainMoveRationale,moveAssessment,evaluateMistakeAttempt,pickSparringMove,summarizeGameReview,shouldTriggerBlunderBrake,detectWeakPhase,detectPositionMotifs,buildTrainingPlan,computeSkillProfile,createStudyEntry,validateStudyEntry,addStudyEntry}=require('../public/study');
 
 test('move explanations identify a real capture and a legal recapture without claiming a free gain',()=>{
   const facts=moveFacts(START_FEN,'b2b9').join('');
@@ -118,4 +118,18 @@ test('duplicate bookmarks keep practice history and the collection stays bounded
   const existing={...saved,manual:false,attempts:4};const merged=addStudyEntry([existing],saved);
   assert.equal(merged.length,1);assert.equal(merged[0].attempts,4);assert.equal(merged[0].manual,true);
   assert.equal(addStudyEntry(Array.from({length:100},(_,i)=>({...saved,id:String(i)})),saved).length,100);
+});
+test('explainMoveRationale explains why to play, why not to greedily capture, and concrete benefits',()=>{
+  // From START_FEN, Red plays h2e2 instead of b2b9 (which captures protected Black knight and loses cannon to rook)
+  const openRat=explainMoveRationale(START_FEN,'h2e2');
+  assert.match(openRat.why,/中炮|中路/);
+  assert.equal(openRat.hasSkippedCapture,true);
+  assert.match(openRat.whyNotCapture,/马|有根|以大换小/);
+  assert(openRat.benefits.length>=1);
+
+  // When capturing a truly undefended rook
+  const capRat=explainMoveRationale('3k4r/9/9/9/8R/9/9/9/9/4K4 w - - 0 1','i5i9');
+  assert.equal(capRat.hasSkippedCapture,false);
+  assert.match(capRat.why,/吃掉/);
+  assert.match(capRat.whyNotCapture,/缺少保护|吃掉/);
 });

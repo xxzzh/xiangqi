@@ -11,7 +11,8 @@ const {
   detectGridBounds,
   classifyBoardCells,
   detectPhysicalMove,
-  formatMoveSpeech
+  formatMoveSpeech,
+  renderMiniBoardSVG
 } = require('../public/lab');
 
 test('selectExploreCandidates respects width and pruning drop threshold cleanly', () => {
@@ -42,8 +43,15 @@ test('createExploreSession and buildExploreReport summarize multi-branch tree an
   assert.equal(report.stats.totalNodes, 4);
   assert.equal(report.stats.totalBranches, 1);
   assert.equal(report.leaves.length, 2);
+  assert(report.leaves[0].fen && report.leaves[0].nodeId && report.leaves[0].lastMove);
   assert.match(report.pgn, /h2e2/);
   assert.match(report.pgn, /c3c4/);
+
+  const svg = renderMiniBoardSVG(report.leaves[0].fen, report.leaves[0].lastMove);
+  assert.match(svg, /^<svg /);
+  assert.match(svg, /楚河/);
+  assert.match(svg, /帥/);
+  assert.match(svg, /將/);
 });
 
 test('AI arena tracker aggregates multi-game results and averages', () => {
