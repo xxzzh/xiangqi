@@ -12,6 +12,8 @@ const { validateStudyEntry } = require('./public/study');
 const { OPENING_COURSES } = require('./public/lessons');
 const { TACTICAL_DRILLS } = require('./public/drills');
 const { PRACTICAL_ENDGAMES } = require('./public/endgames');
+const { validateRepertoireCard } = require('./public/repertoire');
+const { MASTER_GAMES } = require('./public/masters');
 const ENGINE_PATH = process.env.ENGINE_PATH || path.join(__dirname, 'engine', process.platform === 'win32' ? 'Pikafish-Windows-x86-64-universal.exe' : 'pikafish');
 const NNUE_PATH = process.env.NNUE_PATH || path.join(__dirname, 'engine', 'pikafish.nnue');
 const STUDY_DATA_PATH = process.env.STUDY_DATA_PATH || path.join(__dirname, 'data', 'study-data.json');
@@ -187,15 +189,44 @@ function sanitizeStudyData(payload) {
       });
     }
   }
-  return { mistakes, courseProgress, drillProgress, endgameProgress, gameRecords, dailyActivity, customPositions, updatedAt: Date.now() };
+  const repertoire = [];
+  if (Array.isArray(payload.repertoire)) {
+    for (const item of payload.repertoire.slice(0, 80)) {
+      try {
+        const clean = validateRepertoireCard(item);
+        if (!repertoire.some(r => r.id === clean.id)) repertoire.push(clean);
+      } catch { /* Ignore corrupted repertoire card while preserving valid entries. */ }
+    }
+  }
+  const clampInt = (v, max = 100000) => Number.isSafeInteger(v) && v >= 0 ? Math.min(v, max) : 0;
+  const rushStats = {
+    bestScore: clampInt(payload.rushStats?.bestScore, 1000),
+    bestStreak: clampInt(payload.rushStats?.bestStreak, 1000),
+    totalRuns: clampInt(payload.rushStats?.totalRuns, 100000)
+  };
+  const masterProgress = {};
+  if (payload.masterProgress && typeof payload.masterProgress === 'object') {
+    for (const mg of MASTER_GAMES) {
+      const item = payload.masterProgress[mg.id];
+      if (item && typeof item === 'object') {
+        const attempts = clampInt(item.attempts, 100000);
+        const bestScore = clampInt(item.bestScore, 100);
+        if (attempts > 0 || bestScore > 0) {
+          masterProgress[mg.id] = { bestScore, attempts, completedAt: Number.isFinite(item.completedAt) ? item.completedAt : null };
+        }
+      }
+    }
+  }
+  return { mistakes, courseProgress, drillProgress, endgameProgress, gameRecords, dailyActivity, customPositions, repertoire, rushStats, masterProgress, updatedAt: Date.now() };
 }
 function readStudyData(filePath = STUDY_DATA_PATH) {
+  const empty = { mistakes: [], courseProgress: {}, drillProgress: {}, endgameProgress: {}, gameRecords: [], dailyActivity: null, customPositions: [], repertoire: [], rushStats: { bestScore: 0, bestStreak: 0, totalRuns: 0 }, masterProgress: {}, updatedAt: null };
   try {
-    if (!fs.existsSync(filePath)) return { mistakes: [], courseProgress: {}, drillProgress: {}, endgameProgress: {}, gameRecords: [], dailyActivity: null, customPositions: [], updatedAt: null };
+    if (!fs.existsSync(filePath)) return empty;
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
     return sanitizeStudyData(raw);
   } catch {
-    return { mistakes: [], courseProgress: {}, drillProgress: {}, endgameProgress: {}, gameRecords: [], dailyActivity: null, customPositions: [], updatedAt: null };
+    return empty;
   }
 }
 function writeStudyData(payload, filePath = STUDY_DATA_PATH) {

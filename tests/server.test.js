@@ -47,7 +47,13 @@ test('study data persistence sanitizes and roundtrips mistakes, courses and dril
     customPositions: [
       { id: 'pos-1', title: '单车残局', fen: '4k4/9/9/9/9/9/9/1R7/9/3K5 w - - 0 1', note: '白脸将', createdAt: 5000 },
       { id: 'pos-bad', title: '非法摆局', fen: '4k4/9/3p5/9/9/9/9/9/9/3K5 w - - 0 1', createdAt: 5001 }
-    ]
+    ],
+    repertoire: [
+      { id: 'rep-1', title: '中炮主力', side: 'w', fen: START_FEN, moves: ['h2e2', 'h9g7'], reps: 2, intervalDays: 6, ease: 2.6, dueAt: 9000, createdAt: 6000 },
+      { id: 'rep-bad', title: '非法武器', side: 'w', fen: START_FEN, moves: ['a0a9'] }
+    ],
+    rushStats: { bestScore: 14, bestStreak: 9, totalRuns: 3 },
+    masterProgress: { 'master-cannon-river': { bestScore: 92, attempts: 2, completedAt: 7000 }, fake: { bestScore: 100, attempts: 1 } }
   }, process.env.STUDY_DATA_PATH);
 
   assert.equal(saved.mistakes.length, 1);
@@ -62,6 +68,11 @@ test('study data persistence sanitizes and roundtrips mistakes, courses and dril
   assert.equal(saved.dailyActivity.gamesPlayed, 1);
   assert.equal(saved.customPositions.length, 1);
   assert.equal(saved.customPositions[0].id, 'pos-1');
+  assert.equal(saved.repertoire.length, 1);
+  assert.equal(saved.repertoire[0].reps, 2);
+  assert.equal(saved.rushStats.bestScore, 14);
+  assert.equal(saved.masterProgress['master-cannon-river'].bestScore, 92);
+  assert.equal(saved.masterProgress.fake, undefined);
 
   const loaded = readStudyData(process.env.STUDY_DATA_PATH);
   assert.equal(loaded.mistakes.length, 1);

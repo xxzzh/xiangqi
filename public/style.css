@@ -377,6 +377,37 @@ select {
 .drill-panel .pill { background: #e8dcf0; color: #5b3b75; font-size: 10px; }
 .endgame-panel { background: #eef6f2; border-color: #cde0d7; }
 .endgame-panel .pill { background: #d6ebe1; color: #245746; font-size: 10px; }
+.rush-panel { background: #fff4ec; border-color: #ebc2a8; }
+.rush-hud { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.rush-timer { font-size: 24px; font-variant-numeric: tabular-nums; color: #b53d28; font-weight: 700; }
+.rush-hearts { font-size: 18px; letter-spacing: 4px; color: #c0392b; }
+.guess-panel { background: #eef3fa; border-color: #cad9ec; }
+.guess-panel .pill { background: #d8e5f5; color: #264a73; font-size: 10px; }
+.repertoire-panel { background: #f3f7ee; border-color: #cfe0be; }
+.repertoire-panel .pill { background: #dcebd0; color: #2d5a2e; font-size: 10px; }
+.repertoire-pill { border-color: #d6c59f; background: #fbf6ea; color: #7a581f; }
+.repertoire-pill b { margin-left: 3px; font-weight: 600; }
+.side-toggle-row { display: flex; align-items: center; gap: 12px; }
+.tree-branch-bar {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: #f8f6ee;
+  border: 1px solid #e2dcc6;
+  border-radius: 8px;
+}
+.tree-branch-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.tree-branch-head .micro { margin: 0; color: #6e5932; font-weight: 600; }
+.tree-branch-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+.branch-pill {
+  border: 1px solid #d5ccb1;
+  background: #fff;
+  color: var(--ink);
+  border-radius: 14px;
+  padding: 3px 9px;
+  font-size: 11px;
+}
+.branch-pill.active { background: var(--teal); border-color: var(--teal); color: #fff; }
+.branch-pill.next-opt { border-color: #b99153; background: #fff9ea; color: #6b4d18; }
 .drill-feedback { font-size: 12px; line-height: 1.8; margin: 8px 0; color: #473957; }
 .drill-feedback.solved { color: #2b5d34; font-weight: 600; }
 .drill-feedback.wrong { color: var(--red); }

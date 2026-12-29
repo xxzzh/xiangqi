@@ -1,10 +1,10 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const vm=require('node:vm');const fs=require('node:fs');const rules=require('../public/rules');
 const study=require('../public/study');
-const lessons=require('../public/lessons'),drills=require('../public/drills'),endgames=require('../public/endgames'),critical=require('../public/critical');
+const lessons=require('../public/lessons'),drills=require('../public/drills'),endgames=require('../public/endgames'),critical=require('../public/critical'),tree=require('../public/tree'),xqf=require('../public/xqf'),repertoire=require('../public/repertoire'),masters=require('../public/masters');
 const testHints={checked:false};
-const ctx={...rules,...study,...lessons,...drills,...endgames,...critical,XiangqiBoard:class extends rules.XiangqiRules{},window:{addEventListener(){}},localStorage:{setItem(){},getItem(){return null;}},document:{getElementById(id){if(id==='mistake-dialog'||id==='drill-dialog'||id==='endgame-dialog'||id==='growth-dialog'||id==='editor-dialog')return {close(){},open:false};if(id==='show-hints')return testHints;if(id==='book-select'||id==='mode'||id==='side'||id==='engine-status')return {value:'',textContent:''};throw new Error('Unexpected DOM access: '+id);}},clearTimeout,setTimeout,clearInterval,setInterval,WebSocket:{OPEN:1}};
+const ctx={...rules,...study,...lessons,...drills,...endgames,...critical,...tree,...xqf,...repertoire,...masters,XiangqiBoard:class extends rules.XiangqiRules{},window:{addEventListener(){}},localStorage:{setItem(){},getItem(){return null;}},document:{getElementById(id){if(id==='mistake-dialog'||id==='drill-dialog'||id==='endgame-dialog'||id==='growth-dialog'||id==='editor-dialog'||id==='master-dialog'||id==='repertoire-dialog')return {close(){},open:false};if(id==='show-hints')return testHints;if(id==='book-select'||id==='mode'||id==='side'||id==='engine-status')return {value:'',textContent:''};throw new Error('Unexpected DOM access: '+id);}},clearTimeout,setTimeout,clearInterval,setInterval,WebSocket:{OPEN:1}};
 vm.createContext(ctx);vm.runInContext(fs.readFileSync(require.resolve('../public/trainer.js'),'utf8')+'\nglobalThis.Trainer=XiangqiTrainer;globalThis.books=TRAINING_BOOKS;',ctx);
-function game(){const g=Object.create(ctx.Trainer.prototype);g.parseFEN(rules.START_FEN);Object.assign(g,{rootFen:rules.START_FEN,history:[],cursor:0,evaluations:[],mode:'book',aiStrength:'casual',handicap:'none',humanSide:'w',ms:1500,soundEnabled:false,bookGuideArrow:true,demoSpeed:1000,demoMode:null,demoPlaying:false,demoTimer:null,blunderBrakeEnabled:true,blunderStop:null,blunderBypassedKey:null,drillFilter:'all',activeEndgameId:null,endgameTipShown:false,endgameSolvedThisRun:false,endgameProgress:{},gameRecords:[],dailyActivity:null,customPositions:[],moveNotes:{},timeControl:'none',clockMs:{w:0,b:0},clockTickTimer:null,clockLastTick:null,flaggedSide:null,sessionId:'test-session',book:ctx.books[0],books:[...ctx.books],mistakes:[],practiceReturn:null,activeMistakeId:null,mistakeFeedback:null,mistakeScoredPly:null,activeDrillId:null,drillStatus:null,drillMessage:'',drillHintShown:false,drillProgress:{},preview:null,batchReview:null,requestId:0,courseId:null,courseVariationId:null,courseFinished:false,courseProgress:{},thinkingEnabled:false,thinkStop:null,thinkingAcknowledged:[],render(){},renderCoach(){},renderChart(){},renderHistory(){},renderEvaluation(){},renderAnalysis(){},requestAnalysis(){},persist(){},populateBooks(){},drawBoard(){},clearSelection(){},describeBook(){},saveMistakes(){},saveDrillProgress(){},saveEndgameProgress(){},saveGrowthData(){},saveCustomPositions(){},scheduleServerSync(){},renderMistakeSummary(){},renderGrowthBadge(){},playSound(){},toast(text){throw new Error(text);}});return g;}
+function game(){const g=Object.create(ctx.Trainer.prototype);g.parseFEN(rules.START_FEN);Object.assign(g,{rootFen:rules.START_FEN,history:[],cursor:0,evaluations:[],mode:'book',aiStrength:'casual',handicap:'none',humanSide:'w',ms:1500,soundEnabled:false,bookGuideArrow:true,demoSpeed:1000,demoMode:null,demoPlaying:false,demoTimer:null,blunderBrakeEnabled:true,blunderStop:null,blunderBypassedKey:null,drillFilter:'all',activeEndgameId:null,endgameTipShown:false,endgameSolvedThisRun:false,endgameProgress:{},gameRecords:[],dailyActivity:null,customPositions:[],moveNotes:{},timeControl:'none',clockMs:{w:0,b:0},clockTickTimer:null,clockLastTick:null,flaggedSide:null,sessionId:'test-session',gameTree:null,treeNodeIds:[],repertoire:[],activeRepertoire:null,rushState:null,rushStats:{bestScore:0,bestStreak:0,totalRuns:0},guessState:null,masterProgress:{},guessSideChoice:'w',book:ctx.books[0],books:[...ctx.books],mistakes:[],practiceReturn:null,activeMistakeId:null,mistakeFeedback:null,mistakeScoredPly:null,activeDrillId:null,drillStatus:null,drillMessage:'',drillHintShown:false,drillProgress:{},preview:null,batchReview:null,requestId:0,courseId:null,courseVariationId:null,courseFinished:false,courseProgress:{},thinkingEnabled:false,thinkStop:null,thinkingAcknowledged:[],render(){},renderCoach(){},renderChart(){},renderHistory(){},renderEvaluation(){},renderAnalysis(){},requestAnalysis(){},persist(){},populateBooks(){},drawBoard(){},clearSelection(){},describeBook(){},saveMistakes(){},saveDrillProgress(){},saveEndgameProgress(){},saveGrowthData(){},saveCustomPositions(){},saveV15Data(){},scheduleServerSync(){},renderMistakeSummary(){},renderGrowthBadge(){},renderRepertoireBadge(){},renderRepertoireDialog(){},renderRushPanel(){},playSound(){},toast(text){throw new Error(text);}});return g;}
 test('book follows the exact line and engine takes over after deviation',()=>{
   const g=game();assert.equal(g.bookMove(),'h2e2');g.commit('h2e2','human');assert.equal(g.bookMove(),'h9g7');g.commit('h9g7','book');g.commit('c3c4','human');assert.equal(g.bookMove(),null);assert.match(g.bookMessage(),/偏离/);
 });
@@ -167,4 +167,48 @@ test('custom position library, chess clock increment/flagging, and move notes wo
   assert.match(g.outcome(),/超时判负/);
   g.removeCustomPosition(saved.id);
   assert.equal(g.customPositions.length,0);
+});
+test('v1.5.0 multi-branch tree import, Guess-the-Master, SM-2 repertoire, and Puzzle Rush work cleanly',()=>{
+  const g=game();g.toast=()=>{};
+  // 1. Multi-branch tree import & branch switching
+  const imported=xqf.parsePGNTree('1. 炮二平五 {开局} 马8进7 (1... 炮8平5 {顺炮变着} 2. 马二进三) 2. 马二进三 *');
+  g.loadImportedTree(imported);
+  assert.equal(g.gameTree.countBranches(),1);assert.equal(g.history.length,3);assert.equal(g.moveNotes[1],'开局');
+  const altNode=g.gameTree.getNextOptions(g.treeNodeIds[1])[1];
+  g.switchTreeBranch(altNode.id);
+  assert.equal(g.history[1].uci,'h7e7');assert.equal(g.moveNotes[2],'顺炮变着');
+  g.stopDemo(false);
+
+  // 2. Guess-the-Master scoring & completion
+  g.startGuessMaster('master-cannon-river','w');
+  assert.equal(g.guessState.id,'master-cannon-river');
+  g.handleGuessMove('h2e2');
+  assert.equal(g.guessState.hits,1);assert.equal(g.guessAverageScore(),100);
+  g.finishGuessMaster();
+  assert.equal(g.masterProgress['master-cannon-river'].bestScore,100);
+  clearTimeout(g.replyTimer);
+
+  // 3. Personal Repertoire SM-2 drill & scheduling
+  const card=repertoire.createRepertoireCard({title:'测试武器',side:'w',moves:['h2e2','h9g7','h0g2']});
+  g.repertoire=[card];
+  g.startRepertoireDrill(card.id);
+  g.handleRepertoireMove('b0c2'); // wrong move increments slips
+  assert.equal(g.activeRepertoire.slips,1);
+  g.handleRepertoireMove('h2e2'); // right move advances
+  assert.equal(g.activeRepertoire.ply,1);
+  g.finishRepertoireDrill();
+  assert.equal(g.repertoire[0].reps,1);assert.equal(g.repertoire[0].intervalDays,1);
+  clearTimeout(g.replyTimer);
+
+  // 4. 3-Minute Puzzle Rush scoring, lives, and high-score tracking
+  g.startRush();
+  assert(g.rushState);assert.equal(g.rushState.lives,3);
+  g.rushState.queue=['white-face','horse-cannon'];
+  g.rushState.index=0;
+  g.loadRushPuzzle();
+  g.handleRushMove('i8d8'); // solves white-face
+  assert.equal(g.rushState.score,1);assert.equal(g.rushState.streak,1);
+  g.finishRush('测试结束');
+  assert.equal(g.rushStats.bestScore,1);assert.equal(g.rushStats.totalRuns,1);
+  clearTimeout(g.replyTimer);
 });

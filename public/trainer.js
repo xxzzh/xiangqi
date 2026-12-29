@@ -75,12 +75,22 @@ class XiangqiTrainer extends XiangqiBoard {
     this.demoTimer = null;
     this.preview = null;
     this.batchReview = null;
+    this.gameTree = null;
+    this.treeNodeIds = [];
+    this.repertoire = [];
+    this.activeRepertoire = null;
+    this.rushState = null;
+    this.rushStats = { bestScore: 0, bestStreak: 0, totalRuns: 0 };
+    this.guessState = null;
+    this.masterProgress = {};
+    this.guessSideChoice = 'w';
 
     this.loadCourseProgress();
     this.loadDrillProgress();
     this.loadEndgameProgress();
     this.loadGrowthData();
     this.loadCustomPositions();
+    this.loadV15Data();
     this.loadMistakes();
     this.restore();
     if (typeof SoundFX !== 'undefined') SoundFX.enabled = this.soundEnabled;
@@ -173,6 +183,26 @@ class XiangqiTrainer extends XiangqiBoard {
       else this.toggleUserArrow?.(start.r, start.c, end.r, end.c, color);
     });
     if ($('btn-editor')) $('btn-editor').onclick = () => this.editor?.open();
+    if ($('btn-repertoire')) $('btn-repertoire').onclick = () => { this.renderRepertoireDialog(); $('repertoire-dialog')?.showModal(); };
+    if ($('btn-masters')) $('btn-masters').onclick = () => { this.renderMasterDialog(); $('master-dialog')?.showModal(); };
+    if ($('btn-rush')) $('btn-rush').onclick = () => this.startRush();
+    if ($('btn-rush-retry')) $('btn-rush-retry').onclick = () => this.startRush();
+    if ($('btn-rush-exit')) $('btn-rush-exit').onclick = () => this.returnToSession();
+    if ($('btn-guess-reveal')) $('btn-guess-reveal').onclick = () => this.revealGuessMasterMove();
+    if ($('btn-guess-next')) $('btn-guess-next').onclick = () => this.startNextMasterGame();
+    if ($('btn-guess-exit')) $('btn-guess-exit').onclick = () => this.returnToSession();
+    if ($('btn-guess-current')) $('btn-guess-current').onclick = () => this.startGuessMaster('current', this.guessSideChoice);
+    if ($('master-dialog')) {
+      for (const radio of $('master-dialog').querySelectorAll?.('input[name="guess-side"]') || []) {
+        radio.onchange = () => { if (radio.checked) this.guessSideChoice = radio.value === 'b' ? 'b' : 'w'; };
+      }
+    }
+    if ($('btn-add-course-repertoire')) $('btn-add-course-repertoire').onclick = () => this.addCourseToRepertoire();
+    if ($('btn-rep-start-due')) $('btn-rep-start-due').onclick = () => this.startNextDueRepertoire();
+    if ($('btn-rep-save-current')) $('btn-rep-save-current').onclick = () => this.addCurrentGameToRepertoire();
+    if ($('btn-rep-hint')) $('btn-rep-hint').onclick = () => this.showRepertoireHint();
+    if ($('btn-rep-next')) $('btn-rep-next').onclick = () => this.startNextDueRepertoire(this.activeRepertoire?.cardId);
+    if ($('btn-rep-exit')) $('btn-rep-exit').onclick = () => this.returnToSession();
     if ($('time-control')) {
       $('time-control').onchange = () => {
         this.timeControl = $('time-control').value;
@@ -277,6 +307,22 @@ class XiangqiTrainer extends XiangqiBoard {
     $('record-file').onchange = async e => {
       const file = e.target.files[0];
       if (!file) return;
+      if (/\.xqf$/i.test(file.name)) {
+        if (file.size > 512000) { $('import-error').textContent = 'XQF 文件太大（上限 512KB）。'; return; }
+        try {
+          if (typeof parseXQF !== 'function') throw new Error('XQF 解析模块未加载');
+          const buf = await file.arrayBuffer();
+          const tree = parseXQF(new Uint8Array(buf));
+          if ((this.history.length || this.practiceReturn) &&
+              !window.confirm('导入 XQF 会替换当前练习和暂存的原局。继续吗？')) return;
+          $('import-dialog')?.close();
+          this.loadImportedTree(tree);
+        } catch (err) {
+          $('import-error').textContent = err.message;
+        }
+        e.target.value = '';
+        return;
+      }
       if (file.size > 200000) { $('import-error').textContent = '文件太大，请使用小于 200KB 的单局文本棋谱。'; return; }
       $('record-text').value = await file.text();
     };
@@ -415,7 +461,8 @@ class XiangqiTrainer extends XiangqiBoard {
     document.addEventListener('keydown', e => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) ||
           $('import-dialog')?.open || $('mistake-dialog')?.open || $('drill-dialog')?.open ||
-          $('endgame-dialog')?.open || $('growth-dialog')?.open || $('editor-dialog')?.open) return;
+          $('endgame-dialog')?.open || $('growth-dialog')?.open || $('editor-dialog')?.open ||
+          $('master-dialog')?.open || $('repertoire-dialog')?.open) return;
       if (e.key === 'Escape' && this.preview) { e.preventDefault(); this.exitPreview(); return; }
       if (e.key === ' ' && this.demoMode) { e.preventDefault(); this.toggleDemoPlay(); return; }
       if (this.preview) {
@@ -428,14 +475,11 @@ class XiangqiTrainer extends XiangqiBoard {
     });
   }
 
-  startNew(useBook, guided = false, skipConfirm = false) {
-    if (!skipConfirm && (this.history.length || this.practiceReturn) &&
-        !window.confirm('开始新局会替换当前练习和暂存的原局。需要保留时，请先导出本局棋谱。继续吗？')) return;
-    this.stopDemo(false);
-    this.stopBatchReview(false);
-    this.exitPreview(false);
-    this.cancelAnalysis();
-    this.practiceReturn = null;
+  clearSpecialModes(keepTree = false) {
+    if (this.rushState?.timer) clearInterval(this.rushState.timer);
+    this.rushState = null;
+    this.guessState = null;
+    this.activeRepertoire = null;
     this.activeMistakeId = null;
     this.mistakeFeedback = null;
     this.mistakeScoredPly = null;
@@ -448,6 +492,21 @@ class XiangqiTrainer extends XiangqiBoard {
     this.endgameSolvedThisRun = false;
     this.blunderStop = null;
     this.blunderBypassedKey = null;
+    if (!keepTree) {
+      this.gameTree = null;
+      this.treeNodeIds = [];
+    }
+  }
+
+  startNew(useBook, guided = false, skipConfirm = false) {
+    if (!skipConfirm && (this.history.length || this.practiceReturn) &&
+        !window.confirm('开始新局会替换当前练习和暂存的原局。需要保留时，请先导出本局棋谱。继续吗？')) return;
+    this.stopDemo(false);
+    this.stopBatchReview(false);
+    this.exitPreview(false);
+    this.cancelAnalysis();
+    this.practiceReturn = null;
+    this.clearSpecialModes(false);
     this.sessionId = 'g-' + Date.now();
     this.referenceIndex = null;
 
@@ -525,6 +584,22 @@ class XiangqiTrainer extends XiangqiBoard {
         ? `正在自动回放本局 · 第 ${this.cursor} / ${this.history.length} 手`
         : `自动回放已暂停 · 第 ${this.cursor} / ${this.history.length} 手`;
     }
+    if (this.rushState) {
+      return this.rushState.over
+        ? `⚡ 3分钟战术冲刺结束 · 本局得分 ${this.rushState.score}（最高连击 ${this.rushState.bestRunStreak}）`
+        : `⚡ 战术冲刺进行中 · 已连闯 ${this.rushState.score} 题 · 剩余生命 ${'♥'.repeat(this.rushState.lives)}`;
+    }
+    if (this.guessState) {
+      return this.guessState.done
+        ? `🎯 猜大师完成 · ${this.guessState.title} · 综合得分 ${this.guessAverageScore()} 分`
+        : `🎯 猜大师下一手 · ${this.guessState.title} · 轮到你猜${this.guessState.side === 'w' ? '红方' : '黑方'}招法`;
+    }
+    if (this.activeRepertoire) {
+      const card = this.repertoire.find(c => c.id === this.activeRepertoire.cardId);
+      return this.activeRepertoire.done
+        ? `📚 武器库抽考完成 · ${card?.title || ''}（SM-2 复习周期已更新）`
+        : `📚 武器库抽考 · ${card?.title || ''} · 不看提示走出你的准备招法`;
+    }
     if (this.activeEndgameId) {
       const eg = this.currentEndgame();
       return eg ? `实用残局 · ${eg.title} · 第 ${Math.ceil(this.cursor / 2)} / ${eg.targetRounds} 回合（皮卡鱼防守中）` : '实用残局陪练中';
@@ -560,8 +635,11 @@ class XiangqiTrainer extends XiangqiBoard {
     if (this.batchReview) { this.toast('正在全盘复盘，请稍候或先取消复盘。'); return; }
     if (this.blunderStop) { this.toast('教练已暂停，请先在右侧选择退回重想或继续下。'); return; }
     if (this.gameOver || this.thinkStop || this.cursor !== this.history.length) return;
+    if (this.rushState && (this.rushState.over || this.turn !== 'w')) return;
+    if (this.guessState && (this.guessState.done || this.turn !== this.guessState.side)) return;
+    if (this.activeRepertoire && (this.activeRepertoire.done || this.turn !== this.activeRepertoire.side)) return;
     if (this.activeDrillId && (this.drillStatus === 'solved' || this.turn !== 'w')) return;
-    if (!this.activeDrillId && this.mode !== 'free' && (this.paused || this.turn !== this.humanSide)) return;
+    if (!this.activeDrillId && !this.rushState && !this.guessState && !this.activeRepertoire && this.mode !== 'free' && (this.paused || this.turn !== this.humanSide)) return;
 
     const rect = this.svgEl.getBoundingClientRect();
     let col = Math.round(((e.clientX - rect.left) * BOARD_WIDTH / rect.width - MARGIN_X) / CELL);
@@ -575,7 +653,10 @@ class XiangqiTrainer extends XiangqiBoard {
       if (r === row && c === col) { this.clearSelection(); return; }
       if (this.validMoves.some(([a, b]) => a === row && b === col)) {
         const uci = toUCI(r, c, row, col);
-        if (this.activeDrillId) this.handleDrillMove(uci);
+        if (this.rushState) this.handleRushMove(uci);
+        else if (this.guessState) this.handleGuessMove(uci);
+        else if (this.activeRepertoire) this.handleRepertoireMove(uci);
+        else if (this.activeDrillId) this.handleDrillMove(uci);
         else this.commit(uci, 'human');
         return;
       }
@@ -753,7 +834,7 @@ class XiangqiTrainer extends XiangqiBoard {
   }
 
   requestAnalysis() {
-    if (!this.engineReady || this.ws?.readyState !== WebSocket.OPEN || this.gameOver || this.batchReview || this.activeDrillId || this.demoPlaying) return;
+    if (!this.engineReady || this.ws?.readyState !== WebSocket.OPEN || this.gameOver || this.batchReview || this.activeDrillId || this.rushState || this.activeRepertoire || this.demoPlaying) return;
     const id = ++this.requestId;
     $('eval-depth').textContent = '正在计算当前局面…';
     $('engine-status').textContent = '● 皮卡鱼计算中';
@@ -877,10 +958,7 @@ class XiangqiTrainer extends XiangqiBoard {
     this.cancelAnalysis();
 
     this.practiceReturn = null;
-    this.activeMistakeId = null;
-    this.mistakeFeedback = null;
-    this.activeDrillId = null;
-    this.drillStatus = null;
+    this.clearSpecialModes(this.book?.id === 'custom' && Boolean(this.gameTree));
     this.referenceIndex = null;
     this.mode = 'book';
     if ($('mode')) $('mode').value = 'book';
@@ -1013,10 +1091,7 @@ class XiangqiTrainer extends XiangqiBoard {
     this.cancelAnalysis();
 
     this.practiceReturn = null;
-    this.activeMistakeId = null;
-    this.mistakeFeedback = null;
-    this.activeDrillId = null;
-    this.drillStatus = null;
+    this.clearSpecialModes(this.book?.id === 'custom' && Boolean(this.gameTree));
     this.referenceIndex = null;
     this.book = this.books.find(b => b.id === course.id) || this.book;
     if ($('book-select')) $('book-select').value = course.id;
@@ -1058,10 +1133,7 @@ class XiangqiTrainer extends XiangqiBoard {
     this.cancelAnalysis();
 
     this.practiceReturn = null;
-    this.activeMistakeId = null;
-    this.mistakeFeedback = null;
-    this.activeDrillId = null;
-    this.drillStatus = null;
+    this.clearSpecialModes(this.book?.id === 'custom' && Boolean(this.gameTree));
     this.referenceIndex = null;
     this.book = this.books.find(b => b.id === course.id) || this.book;
     if ($('book-select')) $('book-select').value = course.id;
@@ -1337,12 +1409,8 @@ class XiangqiTrainer extends XiangqiBoard {
     this.exitPreview(false);
     this.cancelAnalysis();
     const saved = this.practiceReturn || this.sessionData();
+    this.clearSpecialModes(false);
     this.practiceReturn = saved;
-    this.activeMistakeId = null;
-    this.mistakeFeedback = null;
-    this.activeEndgameId = null;
-    this.endgameSolvedThisRun = false;
-    this.blunderStop = null;
     this.activeDrillId = drill.id;
     this.drillStatus = 'active';
     this.drillMessage = drill.goal;
@@ -1529,11 +1597,8 @@ class XiangqiTrainer extends XiangqiBoard {
     this.cancelAnalysis();
 
     const saved = this.practiceReturn || this.sessionData();
+    this.clearSpecialModes(false);
     this.practiceReturn = saved;
-    this.activeMistakeId = null;
-    this.mistakeFeedback = null;
-    this.activeDrillId = null;
-    this.drillStatus = null;
     this.activeEndgameId = eg.id;
     this.endgameTipShown = false;
     this.endgameSolvedThisRun = false;
@@ -1682,7 +1747,7 @@ class XiangqiTrainer extends XiangqiBoard {
   }
 
   recordCurrentGame(outcomeText = '') {
-    if (this.activeDrillId || this.activeEndgameId || this.demoMode || this.history.length < 6) return;
+    if (this.activeDrillId || this.activeEndgameId || this.rushState || this.guessState || this.activeRepertoire || this.demoMode || this.history.length < 6) return;
     if (typeof summarizeGameReview !== 'function' || typeof detectWeakPhase !== 'function') return;
     const summary = summarizeGameReview(this.history, this.evaluations);
     const humanStats = summary.stats[this.humanSide];
@@ -1957,7 +2022,8 @@ class XiangqiTrainer extends XiangqiBoard {
   isClockRunning() {
     return this.timeControl !== 'none' && !this.gameOver && !this.paused && !this.thinkStop &&
       !this.blunderStop && !this.demoMode && !this.preview && !this.activeDrillId &&
-      !this.activeEndgameId && this.mode !== 'free' && this.cursor === this.history.length &&
+      !this.activeEndgameId && !this.rushState && !this.guessState && !this.activeRepertoire &&
+      this.mode !== 'free' && this.cursor === this.history.length &&
       this.clockMs.w > 0 && this.clockMs.b > 0;
   }
 
@@ -2002,7 +2068,7 @@ class XiangqiTrainer extends XiangqiBoard {
   renderClock() {
     const bar = $('clock-bar');
     if (!bar) return;
-    const show = this.timeControl !== 'none' && !this.activeDrillId && !this.activeEndgameId && !this.demoMode;
+    const show = this.timeControl !== 'none' && !this.activeDrillId && !this.activeEndgameId && !this.rushState && !this.guessState && !this.activeRepertoire && !this.demoMode;
     bar.hidden = !show;
     if (!show) return;
     $('clock-red-time').textContent = this.formatClock(this.clockMs.w);
@@ -2061,13 +2127,7 @@ class XiangqiTrainer extends XiangqiBoard {
     this.clearUserAnnotations?.();
 
     this.practiceReturn = null;
-    this.activeMistakeId = null;
-    this.mistakeFeedback = null;
-    this.activeDrillId = null;
-    this.drillStatus = null;
-    this.activeEndgameId = null;
-    this.endgameSolvedThisRun = false;
-    this.blunderStop = null;
+    this.clearSpecialModes(false);
     this.courseId = null;
     this.courseVariationId = null;
     this.thinkStop = null;
@@ -2174,32 +2234,45 @@ class XiangqiTrainer extends XiangqiBoard {
       this.syncEndgameCompletion?.(outcome);
       if (outcome.includes('获胜')) this.recordCurrentGame?.(outcome);
     }
-    $('position-label').textContent = this.activeEndgameId
-      ? (this.endgameSolvedThisRun ? '残局通关！' : (this.currentEndgame()?.title || '实用残局'))
-      : this.activeDrillId
-        ? (this.drillStatus === 'solved' ? '挑战通关！' : (this.currentDrill()?.title || '杀法战术'))
-        : (outcome || (this.cursor !== this.history.length ? '回看这一刻的选择' : this.cursor ? `第 ${Math.floor(this.cursor / 2) + 1} 回合 · ${this.turn === 'w' ? '红' : '黑'}方行棋` : '从第一步，开始积累'));
-    $('session-label').textContent = this.demoMode === 'book' ? '自动打谱' : this.demoMode === 'replay' ? '自动回放' : this.activeEndgameId ? '实用残局' : this.activeDrillId ? '杀法战术' : this.courseId ? '讲解课程' : this.mode === 'book' ? '棋谱陪练' : this.mode === 'free' ? '自由分析' : '引擎陪练';
+    const inSpecial = Boolean(this.activeDrillId || this.rushState || this.guessState || this.activeRepertoire);
+    $('position-label').textContent = this.rushState
+      ? (this.rushState.over ? `⚡ 冲刺结束 · 得分 ${this.rushState.score}` : `⚡ 第 ${this.rushState.index + 1} 题 · ${this.currentRushDrill()?.title || '战术冲刺'}`)
+      : this.guessState
+        ? (this.guessState.done ? `🎯 猜招完成 · ${this.guessAverageScore()} 分` : `🎯 ${this.guessState.title}`)
+        : this.activeRepertoire
+          ? (this.activeRepertoire.done ? '📚 武器库路线抽考通关！' : `📚 ${this.currentRepertoireCard()?.title || '武器库抽考'}`)
+          : this.activeEndgameId
+            ? (this.endgameSolvedThisRun ? '残局通关！' : (this.currentEndgame()?.title || '实用残局'))
+            : this.activeDrillId
+              ? (this.drillStatus === 'solved' ? '挑战通关！' : (this.currentDrill()?.title || '杀法战术'))
+              : (outcome || (this.cursor !== this.history.length ? '回看这一刻的选择' : this.cursor ? `第 ${Math.floor(this.cursor / 2) + 1} 回合 · ${this.turn === 'w' ? '红' : '黑'}方行棋` : '从第一步，开始积累'));
+    $('session-label').textContent = this.rushState ? '战术冲刺' : this.guessState ? '猜大师' : this.activeRepertoire ? '武器库抽考' : this.demoMode === 'book' ? '自动打谱' : this.demoMode === 'replay' ? '自动回放' : this.activeEndgameId ? '实用残局' : this.activeDrillId ? '杀法战术' : this.courseId ? '讲解课程' : this.mode === 'book' ? '棋谱陪练' : this.mode === 'free' ? '自由分析' : '引擎陪练';
     const checking = !this.gameOver && this.isKingExposed(this.turn === 'w' ? 'K' : 'k');
-    $('turn-text').textContent = this.blunderStop ? '教练刹车中' : this.demoPlaying ? '自动演示中' : this.preview ? '变化推演中' : this.gameOver ? '已结束' : this.thinkStop ? '思考停点' : this.paused ? '复盘 / 已暂停' : `${this.turn === 'w' ? '红' : '黑'}方${checking ? '被将军' : '走棋'}`;
+    $('turn-text').textContent = this.rushState ? (this.rushState.over ? '冲刺结束' : `剩 ${this.formatClock(this.rushState.remainSec * 1000)}`) : this.guessState ? (this.guessState.done ? '猜招完成' : `猜${this.guessState.side === 'w' ? '红方' : '黑方'}招`) : this.activeRepertoire ? (this.activeRepertoire.done ? '抽考完成' : '背招抽考') : this.blunderStop ? '教练刹车中' : this.demoPlaying ? '自动演示中' : this.preview ? '变化推演中' : this.gameOver ? '已结束' : this.thinkStop ? '思考停点' : this.paused ? '复盘 / 已暂停' : `${this.turn === 'w' ? '红' : '黑'}方${checking ? '被将军' : '走棋'}`;
     $('btn-pause').textContent = this.paused ? '继续陪练' : '暂停陪练';
-    $('btn-pause').disabled = this.gameOver || Boolean(this.thinkStop) || Boolean(this.blunderStop) || Boolean(this.activeDrillId) || Boolean(this.demoMode) || this.cursor !== this.history.length || this.courseState()?.status === 'complete';
-    $('btn-undo').disabled = (this.cursor === 0 && !this.activeDrillId) || Boolean(this.demoMode);
-    $('btn-retry').disabled = (!this.activeDrillId && !this.history.slice(0, this.cursor).some(m => m.source === 'human')) || Boolean(this.demoMode);
-    $('btn-continue').hidden = this.cursor === this.history.length || Boolean(this.activeDrillId) || Boolean(this.demoMode);
+    $('btn-pause').disabled = this.gameOver || Boolean(this.thinkStop) || Boolean(this.blunderStop) || inSpecial || Boolean(this.demoMode) || this.cursor !== this.history.length || this.courseState()?.status === 'complete';
+    $('btn-undo').disabled = (this.cursor === 0 && !this.activeDrillId) || Boolean(this.demoMode) || Boolean(this.rushState) || Boolean(this.guessState) || Boolean(this.activeRepertoire);
+    $('btn-retry').disabled = (!this.activeDrillId && !this.history.slice(0, this.cursor).some(m => m.source === 'human')) || Boolean(this.demoMode) || Boolean(this.rushState) || Boolean(this.guessState) || Boolean(this.activeRepertoire);
+    $('btn-continue').hidden = this.cursor === this.history.length || inSpecial || Boolean(this.demoMode);
     $('book-status').textContent = this.bookMessage();
 
     $('practice-banner').hidden = !this.practiceReturn;
     if ($('btn-next-mistake')) {
       $('btn-next-mistake').hidden = !this.activeMistakeId || this.mistakes.length <= 1;
     }
-    $('practice-label').textContent = this.activeEndgameId
-      ? `实用残局陪练 · ${this.currentEndgame()?.title || ''}（原局已暂存）`
-      : this.activeDrillId
-        ? `杀法战术训练 · ${this.currentDrill()?.title || ''}（原局已暂存）`
-        : this.activeMistakeId
-          ? '错题重练 · 先独立尝试，系统会自动判定是否过关'
-          : '';
+    $('practice-label').textContent = this.rushState
+      ? '⚡ 3 分钟战术冲刺中（原局已暂存）'
+      : this.guessState
+        ? `🎯 猜大师下一手 · ${this.guessState.title}（原局已暂存）`
+        : this.activeRepertoire
+          ? `📚 武器库记忆抽考 · ${this.currentRepertoireCard()?.title || ''}（原局已暂存）`
+          : this.activeEndgameId
+            ? `实用残局陪练 · ${this.currentEndgame()?.title || ''}（原局已暂存）`
+            : this.activeDrillId
+              ? `杀法战术训练 · ${this.currentDrill()?.title || ''}（原局已暂存）`
+              : this.activeMistakeId
+                ? '错题重练 · 先独立尝试，系统会自动判定是否过关'
+                : '';
 
     this.renderDemoBanner();
     this.renderPreviewBanner();
@@ -2207,12 +2280,18 @@ class XiangqiTrainer extends XiangqiBoard {
     this.renderEvaluation();
     this.renderCoach();
     this.renderHistory();
+    this.renderTreeBranches?.();
     this.renderAnalysis();
     this.renderChart();
     this.renderBatchStatus();
     this.renderMistakeSummary();
     this.renderDrillSummary();
     this.renderDrillPanel();
+    this.renderRushSummary?.();
+    this.renderRushPanel?.();
+    this.renderGuessPanel?.();
+    this.renderRepertoireBadge?.();
+    this.renderRepertoirePanel?.();
     this.renderEndgameSummary?.();
     this.renderEndgamePanel?.();
     this.renderBlunderCard?.();
@@ -2231,12 +2310,12 @@ class XiangqiTrainer extends XiangqiBoard {
   }
 
   renderEvaluation() {
-    if (this.activeDrillId) {
-      $('red-score').textContent = '杀法';
-      $('black-score').textContent = '专项';
-      $('eval-verdict').textContent = this.drillStatus === 'solved' ? '杀棋成功' : '独立寻找绝杀';
-      $('eval-fill').style.width = this.drillStatus === 'solved' ? '100%' : '50%';
-      $('eval-depth').textContent = '杀法题默认关闭实时评分干扰';
+    if (this.rushState || this.activeRepertoire || this.activeDrillId) {
+      $('red-score').textContent = this.rushState ? `${this.rushState.score}分` : this.activeRepertoire ? '抽考' : '杀法';
+      $('black-score').textContent = this.rushState ? '♥'.repeat(Math.max(0, this.rushState.lives)) : this.activeRepertoire ? 'SM-2' : '专项';
+      $('eval-verdict').textContent = this.rushState ? (this.rushState.over ? '冲刺结束' : '快速计算战术杀招') : this.activeRepertoire ? (this.activeRepertoire.done ? '路线抽考完成' : '独立背出准备招法') : (this.drillStatus === 'solved' ? '杀棋成功' : '独立寻找绝杀');
+      $('eval-fill').style.width = (this.drillStatus === 'solved' || this.activeRepertoire?.done) ? '100%' : '50%';
+      $('eval-depth').textContent = '专项训练期间默认关闭引擎剧透';
       return;
     }
     if (this.gameOver) {
@@ -2280,10 +2359,17 @@ class XiangqiTrainer extends XiangqiBoard {
       el.appendChild(p);
       return;
     }
-    if (this.activeDrillId) {
+    if (this.activeRepertoire?.hintArrow) {
+      this.drawArrow(this.activeRepertoire.hintArrow, true, 'preview');
+    }
+    if (this.activeDrillId || this.rushState || this.guessState || this.activeRepertoire) {
       const p = document.createElement('p');
       p.className = 'subtle';
-      p.textContent = '杀法训练期间隐藏引擎候选，请独立计算杀招；需要帮助可在上方点“看思路提示”。';
+      p.textContent = this.guessState
+        ? '猜大师模式期间隐藏引擎候选，先独立猜出大师下一手！'
+        : this.activeRepertoire
+          ? '武器库记忆抽考期间隐藏引擎候选，如忘记招法可点上方“提示本步箭头”。'
+          : '战术训练期间隐藏引擎候选，请独立计算杀招。';
       el.appendChild(p);
       return;
     }
@@ -2565,7 +2651,16 @@ class XiangqiTrainer extends XiangqiBoard {
 
   importRecord() {
     try {
-      const parsed = parseRecord($('record-text').value);
+      const rawText = $('record-text').value;
+      if (typeof parsePGNTree === 'function') {
+        const tree = parsePGNTree(rawText);
+        if ((this.history.length || this.practiceReturn) &&
+            !window.confirm('导入会替换当前练习和暂存的原局。需要保留时请先导出。继续吗？')) return;
+        $('import-dialog')?.close();
+        this.loadImportedTree(tree);
+        return;
+      }
+      const parsed = parseRecord(rawText);
       if ((this.history.length || this.practiceReturn) &&
           !window.confirm('导入会替换当前练习和暂存的原局。需要保留时请先导出。继续吗？')) return;
       this.stopBatchReview(false);
@@ -2573,9 +2668,7 @@ class XiangqiTrainer extends XiangqiBoard {
       this.cancelAnalysis();
       this.book = { ...parsed, id: 'custom', description: `自选棋谱 · ${parsed.moves.length} 手${parsed.hasVariations ? ' · 已仅提取主线' : ''}` };
       this.practiceReturn = null;
-      this.activeMistakeId = null;
-      this.mistakeFeedback = null;
-      this.activeDrillId = null;
+      this.clearSpecialModes(false);
       this.referenceIndex = null;
       this.courseId = null;
       this.courseFinished = false;
@@ -2598,15 +2691,25 @@ class XiangqiTrainer extends XiangqiBoard {
   }
 
   exportRecord() {
-    const offset = this.rootFen.split(' ')[1] === 'b' ? 1 : 0;
-    const movetext = this.history.map((m, i) => {
-      const round = Math.floor((i + offset) / 2) + 1;
-      const rawNote = this.moveNotes?.[i + 1];
-      const noteText = rawNote ? ` {${rawNote.replace(/[{}]/g, '')}}` : '';
-      return `${isRed(m.piece) ? round + '. ' : i === 0 ? round + '... ' : ''}${m.uci}${noteText}`;
-    }).join(' ');
-    const rows = ['[Event "象棋研习室练习"]', `[FEN "${this.rootFen}"]`, '[Result "*"]', '', movetext + ' *'];
-    const url = URL.createObjectURL(new Blob([rows.join('\n')], { type: 'text/plain;charset=utf-8' }));
+    let pgnContent = '';
+    if (this.gameTree && this.gameTree.countBranches() > 0) {
+      for (const [plyKey, text] of Object.entries(this.moveNotes || {})) {
+        const nodeId = this.treeNodeIds[Number(plyKey)];
+        if (nodeId && this.gameTree.nodes[nodeId]) this.gameTree.nodes[nodeId].comment = text;
+      }
+      pgnContent = this.gameTree.toPGN();
+    } else {
+      const offset = this.rootFen.split(' ')[1] === 'b' ? 1 : 0;
+      const movetext = this.history.map((m, i) => {
+        const round = Math.floor((i + offset) / 2) + 1;
+        const rawNote = this.moveNotes?.[i + 1];
+        const noteText = rawNote ? ` {${rawNote.replace(/[{}]/g, '')}}` : '';
+        return `${isRed(m.piece) ? round + '. ' : i === 0 ? round + '... ' : ''}${m.uci}${noteText}`;
+      }).join(' ');
+      const rows = ['[Event "象棋研习室练习"]', `[FEN "${this.rootFen}"]`, '[Result "*"]', '', movetext + ' *'];
+      pgnContent = rows.join('\n');
+    }
+    const url = URL.createObjectURL(new Blob([pgnContent], { type: 'text/plain;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url;
     a.download = '象棋研习室-' + new Date().toISOString().slice(0, 10) + '.pgn';
@@ -2944,11 +3047,7 @@ class XiangqiTrainer extends XiangqiBoard {
     this.stopBatchReview(false);
     this.exitPreview(false);
     this.cancelAnalysis();
-    this.activeDrillId = null;
-    this.drillStatus = null;
-    this.activeEndgameId = null;
-    this.endgameSolvedThisRun = false;
-    this.blunderStop = null;
+    this.clearSpecialModes(false);
     this.applySession({
       rootFen: entry.rootFen,
       moves: entry.moves.map(uci => ({ uci, source: 'record' })),
@@ -2985,11 +3084,7 @@ class XiangqiTrainer extends XiangqiBoard {
       this.stopBatchReview(false);
       this.exitPreview(false);
       this.cancelAnalysis();
-      this.activeDrillId = null;
-      this.drillStatus = null;
-      this.activeEndgameId = null;
-      this.endgameSolvedThisRun = false;
-      this.blunderStop = null;
+      this.clearSpecialModes(false);
       this.applySession(this.practiceReturn);
       this.practiceReturn = null;
       this.activeMistakeId = null;
@@ -3003,6 +3098,810 @@ class XiangqiTrainer extends XiangqiBoard {
       this.persist();
     } catch (error) {
       this.toast('原局恢复失败：' + error.message);
+    }
+  }
+
+  // ===== v1.5.0 Persistence =====
+  loadV15Data() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('xiangqi-v15-v1'));
+      if (!saved || typeof saved !== 'object') return;
+      if (Array.isArray(saved.repertoire) && typeof validateRepertoireCard === 'function') {
+        for (const item of saved.repertoire.slice(0, 80)) {
+          try {
+            const clean = validateRepertoireCard(item);
+            if (!this.repertoire.some(r => r.id === clean.id)) this.repertoire.push(clean);
+          } catch {}
+        }
+      }
+      if (saved.rushStats && typeof saved.rushStats === 'object') {
+        this.rushStats = {
+          bestScore: Number.isSafeInteger(saved.rushStats.bestScore) ? Math.max(0, saved.rushStats.bestScore) : 0,
+          bestStreak: Number.isSafeInteger(saved.rushStats.bestStreak) ? Math.max(0, saved.rushStats.bestStreak) : 0,
+          totalRuns: Number.isSafeInteger(saved.rushStats.totalRuns) ? Math.max(0, saved.rushStats.totalRuns) : 0
+        };
+      }
+      if (saved.masterProgress && typeof saved.masterProgress === 'object') {
+        this.masterProgress = { ...saved.masterProgress };
+      }
+    } catch {}
+  }
+
+  saveV15Data() {
+    try {
+      localStorage.setItem('xiangqi-v15-v1', JSON.stringify({
+        repertoire: this.repertoire,
+        rushStats: this.rushStats,
+        masterProgress: this.masterProgress
+      }));
+    } catch {}
+    this.scheduleServerSync();
+  }
+
+  // ===== Multi-Branch Variation Tree Reader (XQF & Multi-Variation PGN) =====
+  loadImportedTree(tree) {
+    if (!tree) return;
+    this.stopDemo(false);
+    this.stopBatchReview(false);
+    this.exitPreview(false);
+    this.cancelAnalysis();
+    this.practiceReturn = null;
+    this.clearSpecialModes(true);
+    this.gameTree = tree;
+    this.referenceIndex = null;
+    this.courseId = null;
+    this.courseVariationId = null;
+    this.courseFinished = false;
+    this.courseDepartureSeen = false;
+    this.thinkStop = null;
+    this.thinkingAcknowledged = [];
+    this.lessonRevealKey = null;
+
+    const line = tree.getActiveLine(tree.rootId);
+    const branches = tree.countBranches();
+    this.book = {
+      id: 'custom',
+      title: tree.title || '导入棋谱',
+      description: `导入变着树 · 共 ${tree.countNodes()} 着法${branches ? ` · 含 ${branches} 条分支变着` : ''}`,
+      fen: tree.rootFen,
+      moves: line.map(n => n.uci)
+    };
+    this.books = this.books.filter(b => b.id !== 'custom');
+    this.books.push(this.book);
+    this.populateBooks();
+    if ($('book-select')) $('book-select').value = 'custom';
+
+    this.mode = 'book';
+    if ($('mode')) $('mode').value = 'book';
+    this.rootFen = tree.rootFen;
+    this.treeNodeIds = [tree.rootId, ...line.map(n => n.id)];
+    const g = new XiangqiRules(this.rootFen);
+    this.history = line.map(n => ({ ...g.play(n.uci), source: 'book' }));
+    this.moveNotes = {};
+    line.forEach((n, idx) => { if (n.comment) this.moveNotes[idx + 1] = n.comment; });
+    this.cursor = 0;
+    this.evaluations = [];
+    this.currentEval = null;
+    this.lastData = null;
+    this.paused = true;
+    this.parseFEN(this.rootFen);
+    this.demoMode = 'book';
+    this.demoPlaying = true;
+    this.render();
+    this.persist();
+    this.scheduleDemoTick();
+    this.toast(`已导入「${this.book.title}」${branches ? `（含 ${branches} 条分支变着，可在右侧棋谱栏自由切换）` : ''}，开始自动演示。`);
+  }
+
+  switchTreeBranch(nodeId) {
+    if (!this.gameTree || !this.gameTree.nodes[nodeId]) return;
+    this.stopDemo(false);
+    this.stopBatchReview(false);
+    this.exitPreview(false);
+    this.cancelAnalysis();
+    const target = this.gameTree.goTo(nodeId);
+    const line = this.gameTree.getActiveLine(nodeId);
+    this.treeNodeIds = [this.gameTree.rootId, ...line.map(n => n.id)];
+    const g = new XiangqiRules(this.gameTree.rootFen);
+    this.history = line.map(n => ({ ...g.play(n.uci), source: 'book' }));
+    this.moveNotes = {};
+    line.forEach((n, idx) => { if (n.comment) this.moveNotes[idx + 1] = n.comment; });
+    this.evaluations = [];
+    this.currentEval = null;
+    this.lastData = null;
+    this.paused = true;
+    this.setPosition(target.ply);
+    this.render();
+    if (!this.gameOver) this.requestAnalysis();
+    this.persist();
+  }
+
+  renderTreeBranches() {
+    const bar = $('tree-branch-bar');
+    if (!bar) return;
+    if (!this.gameTree || this.rushState || this.guessState || this.activeRepertoire || this.activeDrillId) {
+      bar.hidden = true;
+      return;
+    }
+    const curNodeId = this.treeNodeIds[this.cursor] || this.gameTree.rootId;
+    const curNode = this.gameTree.getNode(curNodeId);
+    const siblings = this.gameTree.getSiblings(curNodeId);
+    const nextOpts = this.gameTree.getNextOptions(curNodeId);
+    const totalBranches = this.gameTree.countBranches();
+    const show = totalBranches > 0 || siblings.length > 1 || nextOpts.length > 1 || Boolean(curNode?.comment);
+    bar.hidden = !show;
+    if (!show) return;
+
+    if ($('tree-branch-summary')) {
+      $('tree-branch-summary').textContent = `🔀 变着树 · 共 ${this.gameTree.countNodes()} 着${totalBranches ? ` / ${totalBranches} 分支` : ''}`;
+    }
+    const pills = $('tree-branch-pills');
+    if (pills) {
+      pills.replaceChildren();
+      if (siblings.length > 1) {
+        siblings.forEach((sib, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `branch-pill ${sib.id === curNodeId ? 'active' : ''}`;
+          btn.textContent = `${idx === 0 ? '主线' : `变${idx}`}: ${sib.name}`;
+          btn.onclick = () => this.switchTreeBranch(sib.id);
+          pills.appendChild(btn);
+        });
+      }
+      if (nextOpts.length > 1) {
+        nextOpts.forEach((opt, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'branch-pill next-opt';
+          btn.textContent = `下步${idx === 0 ? '主' : `变${idx}`}: ${opt.name}`;
+          btn.onclick = () => this.switchTreeBranch(opt.id);
+          pills.appendChild(btn);
+        });
+      }
+    }
+    const commentEl = $('tree-branch-comment');
+    if (commentEl) {
+      commentEl.hidden = !curNode?.comment;
+      if (curNode?.comment) commentEl.textContent = `棋谱注释：${curNode.comment}`;
+    }
+  }
+
+  // ===== 3-Minute Puzzle Rush =====
+  currentRushDrill() {
+    if (!this.rushState || typeof TACTICAL_DRILLS === 'undefined') return null;
+    return TACTICAL_DRILLS.find(d => d.id === this.rushState.drillId) || null;
+  }
+
+  startRush() {
+    if (typeof TACTICAL_DRILLS === 'undefined' || !TACTICAL_DRILLS.length) return;
+    this.stopDemo(false);
+    this.stopBatchReview(false);
+    this.exitPreview(false);
+    this.cancelAnalysis();
+
+    const saved = this.practiceReturn || this.sessionData();
+    this.clearSpecialModes(false);
+    this.practiceReturn = saved;
+    this.courseId = null;
+    this.courseVariationId = null;
+    this.thinkStop = null;
+    this.referenceIndex = null;
+
+    const order = { '入门': 0, '初级': 1, '中级': 2 };
+    const tiers = [[], [], []];
+    for (const d of TACTICAL_DRILLS) tiers[order[d.difficulty] ?? 1].push(d.id);
+    for (const arr of tiers) {
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+    }
+    const queue = [...tiers[0], ...tiers[1], ...tiers[2]];
+
+    this.rushState = {
+      queue,
+      index: 0,
+      drillId: queue[0],
+      score: 0,
+      streak: 0,
+      bestRunStreak: 0,
+      lives: 3,
+      remainSec: 180,
+      over: false,
+      lastMsg: '按难度递增连续闯关：3 分钟内答对越多越好，共 3 条生命！',
+      timer: null
+    };
+    this.rushState.timer = setInterval(() => {
+      if (!this.rushState || this.rushState.over) return;
+      this.rushState.remainSec = Math.max(0, this.rushState.remainSec - 1);
+      if (this.rushState.remainSec <= 0) this.finishRush('时间到！');
+      else this.renderRushPanel();
+    }, 1000);
+    this.loadRushPuzzle();
+  }
+
+  loadRushPuzzle() {
+    if (!this.rushState) return;
+    const drillId = this.rushState.queue[this.rushState.index];
+    const drill = TACTICAL_DRILLS.find(d => d.id === drillId);
+    if (!drill) { this.finishRush('恭喜通关全部 36 道战术题！'); return; }
+    this.rushState.drillId = drill.id;
+    this.mode = 'free';
+    this.humanSide = 'w';
+    this.rootFen = drill.fen;
+    this.history = [];
+    this.cursor = 0;
+    this.evaluations = [];
+    this.currentEval = null;
+    this.lastData = null;
+    this.paused = false;
+    this.parseFEN(drill.fen);
+    this.render();
+  }
+
+  handleRushMove(uci) {
+    if (!this.rushState || this.rushState.over) return;
+    const drill = this.currentRushDrill();
+    if (!drill || typeof verifyDrillMove !== 'function') return;
+    const playedUcis = this.history.map(m => m.uci);
+    const res = verifyDrillMove(drill, playedUcis, uci);
+    const move = this.play(uci);
+    move.source = 'human';
+    this.history.push(move);
+    this.cursor++;
+
+    if (res.status === 'solved') {
+      this.rushState.score++;
+      this.rushState.streak++;
+      this.rushState.bestRunStreak = Math.max(this.rushState.bestRunStreak, this.rushState.streak);
+      this.rushState.lastMsg = `✅ 答对「${drill.title}」！连击 ${this.rushState.streak}，进入下一题…`;
+      this.playSound('success');
+      this.render();
+      clearTimeout(this.replyTimer);
+      this.replyTimer = setTimeout(() => {
+        if (!this.rushState || this.rushState.over) return;
+        this.rushState.index++;
+        this.loadRushPuzzle();
+      }, 420);
+    } else if (res.status === 'continue') {
+      this.rushState.lastMsg = '好棋！继续完成第二步收网！';
+      this.playSound('check');
+      this.render();
+      if (res.reply) {
+        clearTimeout(this.replyTimer);
+        this.replyTimer = setTimeout(() => {
+          if (!this.rushState || this.rushState.over || this.rushState.drillId !== drill.id) return;
+          const rep = this.play(res.reply);
+          rep.source = 'book';
+          this.history.push(rep);
+          this.cursor++;
+          this.playSound(rep.captured ? 'capture' : 'move');
+          this.render();
+        }, 260);
+      }
+    } else {
+      this.rushState.lives--;
+      this.rushState.streak = 0;
+      this.playSound('wrong');
+      if (this.rushState.lives <= 0) {
+        this.finishRush('3 条生命已用完！');
+        return;
+      }
+      this.rushState.lastMsg = `❌ 错失「${drill.title}」（剩余 ${this.rushState.lives} 条生命），切下一题…`;
+      this.render();
+      clearTimeout(this.replyTimer);
+      this.replyTimer = setTimeout(() => {
+        if (!this.rushState || this.rushState.over) return;
+        this.rushState.index++;
+        this.loadRushPuzzle();
+      }, 650);
+    }
+  }
+
+  finishRush(reason = '冲刺结束') {
+    if (!this.rushState || this.rushState.over) return;
+    clearInterval(this.rushState.timer);
+    this.rushState.timer = null;
+    this.rushState.over = true;
+    const isNewBest = this.rushState.score > this.rushStats.bestScore;
+    this.rushStats.bestScore = Math.max(this.rushStats.bestScore, this.rushState.score);
+    this.rushStats.bestStreak = Math.max(this.rushStats.bestStreak, this.rushState.bestRunStreak);
+    this.rushStats.totalRuns++;
+    this.rushState.lastMsg = `${reason} 本局得分 ${this.rushState.score}，最高连击 ${this.rushState.bestRunStreak}${isNewBest ? '（🎉 新纪录！）' : ''}。`;
+    this.saveV15Data();
+    this.render();
+  }
+
+  renderRushSummary() {
+    const el = $('rush-best-text');
+    if (el) el.textContent = String(this.rushStats.bestScore || 0);
+  }
+
+  renderRushPanel() {
+    const panel = $('rush-panel');
+    if (!panel) return;
+    panel.hidden = !this.rushState;
+    if (!this.rushState) return;
+    if ($('rush-timer')) $('rush-timer').textContent = this.formatClock(this.rushState.remainSec * 1000);
+    if ($('rush-hearts')) $('rush-hearts').textContent = '♥'.repeat(Math.max(0, this.rushState.lives)) + '♡'.repeat(Math.max(0, 3 - this.rushState.lives));
+    if ($('rush-score-line')) $('rush-score-line').textContent = `得分 ${this.rushState.score} · 连击 ${this.rushState.streak} · 历史最高 ${this.rushStats.bestScore}`;
+    const fb = $('rush-feedback');
+    if (fb) {
+      fb.textContent = this.rushState.lastMsg;
+      fb.className = `drill-feedback ${this.rushState.over ? 'solved' : ''}`;
+    }
+  }
+
+  // ===== Curated Master Games & Guess-the-Move =====
+  guessAverageScore() {
+    if (!this.guessState || !this.guessState.guesses) return 0;
+    return Math.round(this.guessState.totalScore / this.guessState.guesses);
+  }
+
+  startGuessMaster(idOrCustom, side = 'w') {
+    let source = null;
+    if (idOrCustom === 'current') {
+      if (!this.history.length) { this.toast('当前棋局没有着法，请先下几步或导入棋谱后再猜招。'); return; }
+      source = {
+        id: 'custom-guess',
+        title: this.book?.title || '当前棋谱猜招',
+        fen: this.rootFen,
+        steps: this.history.map((m, i) => ({ move: m.uci, note: this.moveNotes?.[i + 1] || `棋谱原招：${m.name}` }))
+      };
+    } else if (typeof MASTER_GAMES !== 'undefined') {
+      source = MASTER_GAMES.find(g => g.id === idOrCustom);
+    }
+    if (!source || !source.steps?.length) return;
+
+    this.stopDemo(false);
+    this.stopBatchReview(false);
+    this.exitPreview(false);
+    this.cancelAnalysis();
+
+    const saved = this.practiceReturn || this.sessionData();
+    this.clearSpecialModes(false);
+    this.practiceReturn = saved;
+    this.courseId = null;
+    this.courseVariationId = null;
+    this.thinkStop = null;
+    this.referenceIndex = null;
+
+    this.guessState = {
+      id: source.id,
+      title: source.title,
+      side: side === 'b' ? 'b' : 'w',
+      fen: source.fen,
+      steps: source.steps,
+      stepIndex: 0,
+      totalScore: 0,
+      guesses: 0,
+      hits: 0,
+      done: false,
+      lastVerdict: `你执${side === 'b' ? '黑方' : '红方'}猜大师原招：请走一步你认为最强的着法！`,
+      lastNote: ''
+    };
+    this.mode = 'free';
+    this.humanSide = this.guessState.side;
+    this.rootFen = source.fen;
+    this.history = [];
+    this.cursor = 0;
+    this.evaluations = [];
+    this.currentEval = null;
+    this.lastData = null;
+    this.paused = false;
+    this.parseFEN(source.fen);
+    if ($('master-dialog')?.open) $('master-dialog').close();
+    this.render();
+    this.autoAdvanceGuessOpponent();
+  }
+
+  startNextMasterGame() {
+    if (typeof MASTER_GAMES === 'undefined' || !MASTER_GAMES.length) return;
+    const idx = this.guessState ? MASTER_GAMES.findIndex(g => g.id === this.guessState.id) : -1;
+    const next = MASTER_GAMES[(idx + 1) % MASTER_GAMES.length];
+    this.startGuessMaster(next.id, this.guessState?.side || this.guessSideChoice);
+  }
+
+  autoAdvanceGuessOpponent() {
+    if (!this.guessState || this.guessState.done) return;
+    if (this.guessState.stepIndex >= this.guessState.steps.length) {
+      this.finishGuessMaster();
+      return;
+    }
+    if (this.turn === this.guessState.side) {
+      this.requestAnalysis();
+      return;
+    }
+    clearTimeout(this.replyTimer);
+    this.replyTimer = setTimeout(() => {
+      if (!this.guessState || this.guessState.done) return;
+      const step = this.guessState.steps[this.guessState.stepIndex];
+      if (!step) { this.finishGuessMaster(); return; }
+      const move = this.play(step.move);
+      move.source = 'book';
+      this.history.push(move);
+      this.cursor++;
+      this.guessState.stepIndex++;
+      this.playSound(move.captured ? 'capture' : 'move');
+      this.render();
+      this.autoAdvanceGuessOpponent();
+    }, 320);
+  }
+
+  handleGuessMove(uci) {
+    if (!this.guessState || this.guessState.done) return;
+    const step = this.guessState.steps[this.guessState.stepIndex];
+    if (!step) { this.finishGuessMaster(); return; }
+    const fen = this.toFEN();
+    const gPreview = new XiangqiRules(fen);
+    const guessedName = gPreview.notation(uci);
+    const masterName = gPreview.notation(step.move);
+    const beforeEval = this.evaluations[this.cursor] || this.currentEval;
+    const res = typeof evaluateGuessMove === 'function'
+      ? evaluateGuessMove(step.move, uci, beforeEval, null, fen)
+      : { score: uci === step.move ? 100 : 20, verdict: uci === step.move ? 'perfect' : 'miss', label: uci === step.move ? '🎯 命中大师原招！' : '看看大师的选择' };
+
+    this.guessState.guesses++;
+    this.guessState.totalScore += res.score;
+    if (res.verdict === 'perfect') {
+      this.guessState.hits++;
+      this.playSound('success');
+    } else {
+      this.playSound('move');
+    }
+
+    const masterMove = this.play(step.move);
+    masterMove.source = res.verdict === 'perfect' ? 'human' : 'book';
+    this.history.push(masterMove);
+    this.cursor++;
+    this.guessState.stepIndex++;
+    this.guessState.lastVerdict = res.verdict === 'perfect'
+      ? `${res.label}（${masterName}）`
+      : `你猜了 ${guessedName} · ${res.label}（大师原招：${masterName}）`;
+    this.guessState.lastNote = `大师原招 ${masterName}：${step.note}`;
+    this.render();
+    this.autoAdvanceGuessOpponent();
+  }
+
+  revealGuessMasterMove() {
+    if (!this.guessState || this.guessState.done) return;
+    const step = this.guessState.steps[this.guessState.stepIndex];
+    if (!step) return;
+    const g = new XiangqiRules(this.toFEN());
+    const name = g.notation(step.move);
+    this.guessState.lastNote = `大师原招提示：${name} — ${step.note}`;
+    this.renderGuessPanel();
+  }
+
+  finishGuessMaster() {
+    if (!this.guessState || this.guessState.done) return;
+    this.guessState.done = true;
+    const avg = this.guessAverageScore();
+    if (typeof MASTER_GAMES !== 'undefined' && MASTER_GAMES.some(g => g.id === this.guessState.id)) {
+      const prev = this.masterProgress[this.guessState.id] || { bestScore: 0, attempts: 0, completedAt: null };
+      this.masterProgress[this.guessState.id] = {
+        bestScore: Math.max(prev.bestScore || 0, avg),
+        attempts: (prev.attempts || 0) + 1,
+        completedAt: Date.now()
+      };
+      this.saveV15Data();
+    }
+    this.guessState.lastVerdict = `🎉 名局猜招完成！综合得分 ${avg} 分（完美命中 ${this.guessState.hits} / ${this.guessState.guesses} 手）。`;
+    this.playSound('success');
+    this.render();
+  }
+
+  renderGuessPanel() {
+    const panel = $('guess-panel');
+    if (!panel) return;
+    panel.hidden = !this.guessState;
+    if (!this.guessState) return;
+    const totalMine = this.guessState.steps.filter((_, i) => (i % 2 === 0 ? 'w' : 'b') === this.guessState.side).length;
+    if ($('guess-title')) $('guess-title').textContent = this.guessState.title;
+    if ($('guess-progress')) $('guess-progress').textContent = `${this.guessState.guesses} / ${totalMine} 手`;
+    if ($('guess-score-line')) $('guess-score-line').textContent = `综合得分 ${this.guessAverageScore()} · 完美命中 ${this.guessState.hits} 手`;
+    if ($('guess-feedback')) {
+      $('guess-feedback').textContent = this.guessState.lastVerdict;
+      $('guess-feedback').className = `drill-feedback ${this.guessState.done ? 'solved' : ''}`;
+    }
+    const noteEl = $('guess-master-note');
+    if (noteEl) {
+      noteEl.hidden = !this.guessState.lastNote;
+      noteEl.textContent = this.guessState.lastNote;
+    }
+  }
+
+  renderMasterDialog() {
+    const list = $('master-list');
+    if (!list || typeof MASTER_GAMES === 'undefined') return;
+    if ($('btn-guess-current')) $('btn-guess-current').disabled = !this.history.length;
+    list.replaceChildren();
+    for (const mg of MASTER_GAMES) {
+      const prog = this.masterProgress[mg.id];
+      const item = document.createElement('article');
+      item.className = 'mistake-item';
+      const head = document.createElement('div');
+      head.className = 'mistake-item-head';
+      const title = document.createElement('strong');
+      title.textContent = mg.title;
+      const tag = document.createElement('span');
+      tag.className = `status-tag ${prog?.bestScore >= 75 ? 'mastered' : ''}`;
+      tag.textContent = prog ? `最高 ${prog.bestScore} 分 · 练过 ${prog.attempts} 次` : `${mg.tag} · ${mg.steps.length}手`;
+      head.append(title, tag);
+
+      const desc = document.createElement('p');
+      desc.className = 'subtle';
+      desc.textContent = mg.description;
+
+      const btn = document.createElement('button');
+      btn.className = 'button primary';
+      btn.type = 'button';
+      btn.textContent = '🎯 开始猜大师下一手';
+      btn.onclick = () => this.startGuessMaster(mg.id, this.guessSideChoice);
+
+      item.append(head, desc, btn);
+      list.appendChild(item);
+    }
+  }
+
+  // ===== Personal Opening Repertoire + SM-2 Spaced Repetition =====
+  currentRepertoireCard() {
+    if (!this.activeRepertoire) return null;
+    return this.repertoire.find(c => c.id === this.activeRepertoire.cardId) || null;
+  }
+
+  addCourseToRepertoire() {
+    if (typeof createRepertoireCard !== 'function') return;
+    const state = this.courseState();
+    if (!state) { this.toast('请先进入一门开局课程再加入武器库。'); return; }
+    const title = state.variation ? `${state.course.title} · ${state.variation.title}` : state.course.title;
+    const side = this.humanSide;
+    const existing = this.repertoire.find(c => c.title === title && c.side === side);
+    if (existing) { this.toast(`「${title}」（执${side === 'w' ? '红' : '黑'}）已在武器库中。`); return; }
+    try {
+      const card = createRepertoireCard({
+        title,
+        side,
+        fen: state.course.fen,
+        moves: state.activeMoves,
+        note: state.variation ? state.variation.counterPlan : state.course.summary
+      });
+      this.repertoire = [card, ...this.repertoire].slice(0, 80);
+      this.saveV15Data();
+      this.renderRepertoireBadge();
+      this.toast(`已加入个人武器库：「${title}」（执${side === 'w' ? '红' : '黑'}），随时可进行 SM-2 记忆抽考！`);
+    } catch (err) {
+      this.toast(err.message);
+    }
+  }
+
+  addCurrentGameToRepertoire() {
+    if (typeof createRepertoireCard !== 'function') return;
+    if (this.history.length < 2) { this.toast('当前棋局着法不足 2 手，无法加入武器库。'); return; }
+    try {
+      const moves = this.history.slice(0, 24).map(m => m.uci);
+      const title = `${this.book?.title || '实战开局'}（${moves.length}手）`;
+      const card = createRepertoireCard({
+        title,
+        side: this.humanSide,
+        fen: this.rootFen,
+        moves,
+        note: `自存路线 · 执${this.humanSide === 'w' ? '红' : '黑'}`
+      });
+      this.repertoire = [card, ...this.repertoire].slice(0, 80);
+      this.saveV15Data();
+      this.renderRepertoireBadge();
+      this.renderRepertoireDialog();
+      this.toast(`已将当前路线收藏到个人武器库！`);
+    } catch (err) {
+      this.toast(err.message);
+    }
+  }
+
+  removeRepertoireCard(id) {
+    this.repertoire = this.repertoire.filter(c => c.id !== id);
+    this.saveV15Data();
+    this.renderRepertoireBadge();
+    this.renderRepertoireDialog();
+  }
+
+  startNextDueRepertoire(excludeId = null) {
+    if (typeof dueRepertoireCards !== 'function') return;
+    const due = dueRepertoireCards(this.repertoire).filter(c => c.id !== excludeId);
+    const target = due[0] || this.repertoire.find(c => c.id !== excludeId) || this.repertoire[0];
+    if (!target) {
+      this.toast('武器库为空，请先在开局课点“★ 加入个人武器库”或收藏当前棋局。');
+      return;
+    }
+    this.startRepertoireDrill(target.id);
+  }
+
+  startRepertoireDrill(cardId) {
+    const card = this.repertoire.find(c => c.id === cardId);
+    if (!card) return;
+    this.stopDemo(false);
+    this.stopBatchReview(false);
+    this.exitPreview(false);
+    this.cancelAnalysis();
+
+    const saved = this.practiceReturn || this.sessionData();
+    this.clearSpecialModes(false);
+    this.practiceReturn = saved;
+    this.courseId = null;
+    this.courseVariationId = null;
+    this.thinkStop = null;
+    this.referenceIndex = null;
+
+    this.activeRepertoire = {
+      cardId: card.id,
+      ply: 0,
+      slips: 0,
+      done: false,
+      hintArrow: null,
+      feedback: `请凭记忆走出执${card.side === 'w' ? '红方' : '黑方'}的准备招法（不提示直接背招）！`
+    };
+    this.mode = 'free';
+    this.humanSide = card.side;
+    this.rootFen = card.fen;
+    this.history = [];
+    this.cursor = 0;
+    this.evaluations = [];
+    this.currentEval = null;
+    this.lastData = null;
+    this.paused = false;
+    this.parseFEN(card.fen);
+    if ($('repertoire-dialog')?.open) $('repertoire-dialog').close();
+    this.render();
+    this.autoAdvanceRepertoireOpponent();
+  }
+
+  autoAdvanceRepertoireOpponent() {
+    if (!this.activeRepertoire || this.activeRepertoire.done) return;
+    const card = this.currentRepertoireCard();
+    if (!card || this.activeRepertoire.ply >= card.moves.length) {
+      this.finishRepertoireDrill();
+      return;
+    }
+    if (this.turn === card.side) return;
+    clearTimeout(this.replyTimer);
+    this.replyTimer = setTimeout(() => {
+      if (!this.activeRepertoire || this.activeRepertoire.done) return;
+      const uci = card.moves[this.activeRepertoire.ply];
+      if (!uci) { this.finishRepertoireDrill(); return; }
+      const move = this.play(uci);
+      move.source = 'book';
+      this.history.push(move);
+      this.cursor++;
+      this.activeRepertoire.ply++;
+      this.playSound(move.captured ? 'capture' : 'move');
+      this.render();
+      this.autoAdvanceRepertoireOpponent();
+    }, 300);
+  }
+
+  handleRepertoireMove(uci) {
+    if (!this.activeRepertoire || this.activeRepertoire.done) return;
+    const card = this.currentRepertoireCard();
+    if (!card) return;
+    const expected = card.moves[this.activeRepertoire.ply];
+    if (uci === expected) {
+      const move = this.play(uci);
+      move.source = 'human';
+      this.history.push(move);
+      this.cursor++;
+      this.activeRepertoire.ply++;
+      this.activeRepertoire.hintArrow = null;
+      this.activeRepertoire.feedback = `✅ 记忆准确！走出 ${move.name}`;
+      this.playSound('move');
+      this.render();
+      this.autoAdvanceRepertoireOpponent();
+    } else {
+      this.activeRepertoire.slips++;
+      this.activeRepertoire.feedback = '❌ 和你武器库里的准备招法不同，再回忆一下（或点“提示本步箭头”）。';
+      this.playSound('wrong');
+      this.render();
+    }
+  }
+
+  showRepertoireHint() {
+    if (!this.activeRepertoire || this.activeRepertoire.done) return;
+    const card = this.currentRepertoireCard();
+    const expected = card?.moves[this.activeRepertoire.ply];
+    if (!expected) return;
+    this.activeRepertoire.slips++;
+    this.activeRepertoire.hintArrow = expected;
+    const g = new XiangqiRules(this.toFEN());
+    this.activeRepertoire.feedback = `💡 提示：你的准备招法是 ${g.notation(expected)}（已在棋盘标出箭头）。`;
+    this.render();
+  }
+
+  finishRepertoireDrill() {
+    if (!this.activeRepertoire || this.activeRepertoire.done) return;
+    const card = this.currentRepertoireCard();
+    this.activeRepertoire.done = true;
+    this.activeRepertoire.hintArrow = null;
+    if (card && typeof scheduleSM2 === 'function') {
+      const quality = this.activeRepertoire.slips === 0 ? 5 : this.activeRepertoire.slips === 1 ? 3 : 2;
+      const updated = scheduleSM2(card, quality);
+      this.repertoire = this.repertoire.map(c => c.id === card.id ? updated : c);
+      this.saveV15Data();
+      this.activeRepertoire.feedback = `🎉 路线抽考通关！（失误 ${this.activeRepertoire.slips} 次 · 下次 SM-2 复习：${updated.intervalDays} 天后）`;
+    }
+    this.playSound('success');
+    this.render();
+  }
+
+  renderRepertoireBadge() {
+    const badge = $('repertoire-due-badge');
+    if (!badge) return;
+    const dueCount = typeof dueRepertoireCards === 'function' ? dueRepertoireCards(this.repertoire).length : 0;
+    badge.textContent = String(dueCount);
+  }
+
+  renderRepertoirePanel() {
+    const panel = $('repertoire-panel');
+    if (!panel) return;
+    panel.hidden = !this.activeRepertoire;
+    if (!this.activeRepertoire) return;
+    const card = this.currentRepertoireCard();
+    if ($('rep-title')) $('rep-title').textContent = card?.title || '武器库抽考';
+    if ($('rep-progress')) $('rep-progress').textContent = `${this.activeRepertoire.ply} / ${card?.moves.length || 0} 手`;
+    if ($('rep-feedback')) {
+      $('rep-feedback').textContent = this.activeRepertoire.feedback;
+      $('rep-feedback').className = `drill-feedback ${this.activeRepertoire.done ? 'solved' : ''}`;
+    }
+  }
+
+  renderRepertoireDialog() {
+    const list = $('repertoire-list');
+    if (!list) return;
+    const due = typeof dueRepertoireCards === 'function' ? dueRepertoireCards(this.repertoire) : [];
+    if ($('rep-dialog-stats')) $('rep-dialog-stats').textContent = `共 ${this.repertoire.length} 条 · 今日到期 ${due.length} 条`;
+    if ($('btn-rep-start-due')) $('btn-rep-start-due').disabled = !this.repertoire.length;
+    if ($('btn-rep-save-current')) $('btn-rep-save-current').disabled = this.history.length < 2;
+    list.replaceChildren();
+    if (!this.repertoire.length) {
+      const p = document.createElement('p');
+      p.className = 'subtle';
+      p.textContent = '还没有武器库路线。在开局课点“★ 加入个人武器库”或点上方“＋ 收藏当前棋局”，即可按 SM-2 遗忘曲线自动安排抽考。';
+      list.appendChild(p);
+      return;
+    }
+    const now = Date.now();
+    for (const card of this.repertoire) {
+      const isDue = (card.dueAt || 0) <= now;
+      const item = document.createElement('article');
+      item.className = 'mistake-item';
+      const head = document.createElement('div');
+      head.className = 'mistake-item-head';
+      const title = document.createElement('strong');
+      title.textContent = `${card.side === 'w' ? '红' : '黑'} · ${card.title}`;
+      const tag = document.createElement('span');
+      tag.className = `status-tag ${isDue ? '' : 'mastered'}`;
+      tag.textContent = isDue ? '今日到期' : `${card.intervalDays} 天后复习`;
+      head.append(title, tag);
+
+      const desc = document.createElement('p');
+      desc.className = 'subtle';
+      desc.textContent = `${card.moves.length} 手 · 已背诵 ${card.reps} 轮${card.note ? ` · ${card.note}` : ''}`;
+
+      const actions = document.createElement('div');
+      actions.className = 'mistake-actions';
+      const practice = document.createElement('button');
+      practice.className = 'button primary';
+      practice.type = 'button';
+      practice.textContent = isDue ? '🧠 立即抽考' : '提前复习';
+      practice.onclick = () => this.startRepertoireDrill(card.id);
+
+      const del = document.createElement('button');
+      del.className = 'text-button';
+      del.type = 'button';
+      del.textContent = '移除';
+      del.onclick = () => this.removeRepertoireCard(card.id);
+
+      actions.append(practice, del);
+      item.append(head, desc, actions);
+      list.appendChild(item);
     }
   }
 
@@ -3104,6 +4003,41 @@ class XiangqiTrainer extends XiangqiBoard {
         this.customPositions = this.customPositions.slice(0, 60);
       }
 
+      if (Array.isArray(remote.repertoire) && typeof validateRepertoireCard === 'function') {
+        for (const item of remote.repertoire) {
+          try {
+            const clean = validateRepertoireCard(item);
+            const local = this.repertoire.find(r => r.id === clean.id);
+            if (!local) {
+              this.repertoire.push(clean);
+              changed = true;
+            } else if ((clean.lastReviewedAt || 0) > (local.lastReviewedAt || 0)) {
+              Object.assign(local, clean);
+              changed = true;
+            }
+          } catch {}
+        }
+        this.repertoire = this.repertoire.slice(0, 80);
+      }
+      if (remote.rushStats && typeof remote.rushStats === 'object') {
+        if ((remote.rushStats.bestScore || 0) > this.rushStats.bestScore) { this.rushStats.bestScore = remote.rushStats.bestScore; changed = true; }
+        if ((remote.rushStats.bestStreak || 0) > this.rushStats.bestStreak) { this.rushStats.bestStreak = remote.rushStats.bestStreak; changed = true; }
+        if ((remote.rushStats.totalRuns || 0) > this.rushStats.totalRuns) { this.rushStats.totalRuns = remote.rushStats.totalRuns; changed = true; }
+      }
+      if (remote.masterProgress && typeof remote.masterProgress === 'object') {
+        for (const [id, item] of Object.entries(remote.masterProgress)) {
+          const local = this.masterProgress[id];
+          if (!local || (item.bestScore || 0) > (local.bestScore || 0) || (item.attempts || 0) > (local.attempts || 0)) {
+            this.masterProgress[id] = {
+              bestScore: Math.max(local?.bestScore || 0, item.bestScore || 0),
+              attempts: Math.max(local?.attempts || 0, item.attempts || 0),
+              completedAt: local?.completedAt || item.completedAt || null
+            };
+            changed = true;
+          }
+        }
+      }
+
       if (changed) {
         try {
           localStorage.setItem('xiangqi-mistakes-v1', JSON.stringify(this.mistakes));
@@ -3112,14 +4046,17 @@ class XiangqiTrainer extends XiangqiBoard {
           localStorage.setItem('xiangqi-endgames-v1', JSON.stringify(this.endgameProgress));
           localStorage.setItem('xiangqi-growth-v1', JSON.stringify({ gameRecords: this.gameRecords, dailyActivity: this.dailyActivity }));
           localStorage.setItem('xiangqi-custom-positions-v1', JSON.stringify(this.customPositions));
+          localStorage.setItem('xiangqi-v15-v1', JSON.stringify({ repertoire: this.repertoire, rushStats: this.rushStats, masterProgress: this.masterProgress }));
         } catch {}
         this.describeBook();
         this.renderMistakeSummary();
         this.renderDrillSummary();
         this.renderEndgameSummary();
+        this.renderRushSummary();
+        this.renderRepertoireBadge();
         this.renderGrowthBadge();
       }
-      if (this.mistakes.length || Object.keys(this.courseProgress).length || Object.keys(this.drillProgress).length || Object.keys(this.endgameProgress).length || this.gameRecords.length || this.customPositions.length) {
+      if (this.mistakes.length || Object.keys(this.courseProgress).length || Object.keys(this.drillProgress).length || Object.keys(this.endgameProgress).length || this.gameRecords.length || this.customPositions.length || this.repertoire.length || this.rushStats.totalRuns > 0 || Object.keys(this.masterProgress).length) {
         this.scheduleServerSync();
       }
     } catch {}
@@ -3139,7 +4076,10 @@ class XiangqiTrainer extends XiangqiBoard {
           endgameProgress: this.endgameProgress,
           gameRecords: this.gameRecords,
           dailyActivity: this.dailyActivity,
-          customPositions: this.customPositions
+          customPositions: this.customPositions,
+          repertoire: this.repertoire,
+          rushStats: this.rushStats,
+          masterProgress: this.masterProgress
         })
       }).catch(() => {});
     }, 300);

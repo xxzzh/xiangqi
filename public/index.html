@@ -18,10 +18,12 @@
       </div>
     </div>
     <div class="header-meta">
+      <button id="btn-repertoire" class="pill-button repertoire-pill" type="button" title="个人开局武器库与 SM-2 记忆抽考">📚 武器库 <b id="repertoire-due-badge">0</b></button>
+      <button id="btn-masters" class="pill-button" type="button" title="经典名局库 · 猜大师下一手训练">🎯 猜大师</button>
       <button id="btn-editor" class="pill-button" type="button" title="自由摆棋、导入残局拆棋或存为自定义习题">🧩 自由摆棋</button>
       <button id="btn-growth" class="pill-button growth-pill" type="button" title="查看今日涨棋计划、六维雷达与段位评估">📈 今日计划 <b id="growth-badge">0/3</b></button>
       <button id="btn-sound" class="pill-button" type="button" aria-pressed="true" title="开关走棋音效">🔊 音效开</button>
-      <span class="local-badge">v1.4.0 · 本地训练</span>
+      <span class="local-badge">v1.5.0 · 本地训练</span>
       <span id="engine-status" role="status">正在连接皮卡鱼…</span>
     </div>
   </header>
@@ -90,11 +92,12 @@
         <div class="eyebrow">02 / 战术与残局专项</div>
         <div class="section-title compact-title">
           <h2>杀法 · 中盘 · 残局</h2>
-          <span id="drill-progress-pill" class="pill">0 / 19</span>
+          <span id="drill-progress-pill" class="pill">0 / 36</span>
         </div>
-        <p class="subtle">11 组经典杀法 + 8 组中盘抽捉牵闪战术 + 10 局皮卡鱼陪练必胜残局。</p>
+        <p class="subtle">20 组经典杀法 + 16 组中盘抽捉牵闪战术 + 10 局皮卡鱼陪练必胜残局。</p>
         <button id="btn-drill-next" class="button primary full">⚔ 练下一道杀法/战术 <span>↗</span></button>
-        <button id="btn-drill-list" class="button full secondary-action">查看全部 19 道题库</button>
+        <button id="btn-rush" class="button full secondary-action">⚡ 3分钟战术冲刺（最高 <span id="rush-best-text">0</span> 分）</button>
+        <button id="btn-drill-list" class="button full secondary-action">查看全部 36 道题库</button>
         <button id="btn-endgame-list" class="button full secondary-action">♟ 实用残局陪练（<span id="endgame-progress-text">0 / 10</span>）</button>
       </section>
 
@@ -110,7 +113,7 @@
         <label class="switch-label guide-setting">
           <input id="book-guide-arrow" type="checkbox" checked> 动手跟谱时显示原谱箭头提示
         </label>
-        <button id="btn-import" class="text-button">＋ 导入自己的棋谱（支持自动演示）</button>
+        <button id="btn-import" class="text-button">＋ 导入棋谱（支持 .xqf / 多变着 PGN）</button>
         <p class="micro">内置 8 大实战布局与 17 条常见变招分支。先点“自动演示打谱”，再在右侧切换对比不同变招的应对。</p>
       </section>
 
@@ -238,6 +241,50 @@
         </div>
       </section>
 
+      <section id="rush-panel" class="panel rush-panel" hidden>
+        <div class="eyebrow">⚡ 3 分钟极限战术冲刺</div>
+        <div class="rush-hud">
+          <strong id="rush-timer" class="rush-timer">03:00</strong>
+          <span id="rush-hearts" class="rush-hearts">♥♥♥</span>
+        </div>
+        <p id="rush-score-line" class="micro">得分 0 · 连击 0 · 历史最高 0</p>
+        <p id="rush-feedback" class="drill-feedback"></p>
+        <div class="coach-actions">
+          <button id="btn-rush-retry" class="text-button" type="button">再来一局冲刺 ↺</button>
+          <button id="btn-rush-exit" class="text-button" type="button">退出冲刺</button>
+        </div>
+      </section>
+
+      <section id="guess-panel" class="panel guess-panel" hidden>
+        <div class="eyebrow">🎯 猜大师下一手</div>
+        <div class="section-title">
+          <h2 id="guess-title"></h2>
+          <span id="guess-progress" class="pill">0 / 8</span>
+        </div>
+        <p id="guess-score-line" class="micro">综合得分 0 · 完美命中 0</p>
+        <p id="guess-feedback" class="drill-feedback"></p>
+        <p id="guess-master-note" class="course-demo" hidden></p>
+        <div class="coach-actions">
+          <button id="btn-guess-reveal" class="text-button" type="button">看大师原招</button>
+          <button id="btn-guess-next" class="text-button" type="button">换一局名局 ↗</button>
+          <button id="btn-guess-exit" class="text-button" type="button">退出猜招</button>
+        </div>
+      </section>
+
+      <section id="repertoire-panel" class="panel repertoire-panel" hidden>
+        <div class="eyebrow">📚 武器库记忆抽考（SM-2）</div>
+        <div class="section-title">
+          <h2 id="rep-title"></h2>
+          <span id="rep-progress" class="pill">0 / 8</span>
+        </div>
+        <p id="rep-feedback" class="drill-feedback"></p>
+        <div class="coach-actions">
+          <button id="btn-rep-hint" class="text-button" type="button">提示本步箭头</button>
+          <button id="btn-rep-next" class="text-button" type="button">下一条到期 ↗</button>
+          <button id="btn-rep-exit" class="text-button" type="button">退出抽考</button>
+        </div>
+      </section>
+
       <section id="endgame-panel" class="panel endgame-panel" hidden>
         <div class="eyebrow">实用残局陪练</div>
         <div class="section-title">
@@ -290,7 +337,10 @@
         <p id="course-why" class="course-why"></p>
         <p id="course-caution" class="micro"></p>
         <p id="course-demo" class="course-demo" hidden></p>
-        <button id="btn-course-demo" class="text-button">看本步示范</button>
+        <div class="inline-actions">
+          <button id="btn-course-demo" class="text-button">看本步示范</button>
+          <button id="btn-add-course-repertoire" class="text-button" type="button">★ 加入个人武器库</button>
+        </div>
         <button id="btn-course-rewind" class="button full" hidden>回到课程主线</button>
         <button id="btn-course-finish" class="button primary full" hidden>从这里继续实战</button>
         <div id="course-variations-section" class="variations-section" hidden>
@@ -346,6 +396,13 @@
         <div id="move-list" class="move-list">
           <p class="subtle">棋谱会随你的落子记录在这里。</p>
         </div>
+        <div id="tree-branch-bar" class="tree-branch-bar" hidden>
+          <div class="tree-branch-head">
+            <span id="tree-branch-summary" class="micro">🔀 变着树分支</span>
+          </div>
+          <div id="tree-branch-pills" class="tree-branch-pills"></div>
+          <p id="tree-branch-comment" class="micro" hidden></p>
+        </div>
         <div class="replay-controls">
           <button id="btn-first" class="icon-button" aria-label="回到开局">|‹</button>
           <button id="btn-prev" class="icon-button" aria-label="上一步">‹</button>
@@ -378,15 +435,15 @@
 
 <dialog id="import-dialog">
   <form method="dialog" class="dialog-header">
-    <h2>导入棋谱</h2>
+    <h2>导入棋谱（XQF / 多变着 PGN）</h2>
     <button class="icon-button" aria-label="关闭">×</button>
   </form>
-  <p class="subtle">支持坐标 PGN、带 FEN 的 PGN，以及空格分隔的中文着法。PGN 有变着时仅导入主线；暂不支持 XQF / CBR 二进制文件。</p>
-  <label for="record-file" class="button file-label">选择 .pgn / .txt 文件</label>
-  <input id="record-file" type="file" accept=".pgn,.txt" hidden>
-  <textarea id="record-text" rows="9" aria-label="棋谱文本" placeholder="炮二平五 马8进7 马二进三 车9平8"></textarea>
+  <p class="subtle">完整支持东萍 .xqf（v1–v18 含中文注释与多分支变着）、带嵌套 (...) 变着与 {注释} 的 PGN、带 FEN 的 PGN 以及中文着法。</p>
+  <label for="record-file" class="button file-label">选择 .xqf / .pgn / .txt 文件</label>
+  <input id="record-file" type="file" accept=".xqf,.pgn,.txt" hidden>
+  <textarea id="record-text" rows="9" aria-label="棋谱文本" placeholder="炮二平五 马8进7 马二进三 车9平8（支持 (变着) 与 {注释}）"></textarea>
   <p id="import-error" class="error-text" role="alert"></p>
-  <button id="btn-import-confirm" class="button primary full">导入并开始棋谱陪练</button>
+  <button id="btn-import-confirm" class="button primary full">导入并载入变着树</button>
 </dialog>
 
 <dialog id="mistake-dialog">
@@ -409,7 +466,7 @@
   </form>
   <p class="subtle">涵盖基础杀法、进阶连杀与中盘抽捉牵闪得子战术，原局进度会自动暂存。</p>
   <div id="drill-filters" class="filter-tabs" role="tablist">
-    <button type="button" class="filter-tab active" data-filter="all">全部 (19)</button>
+    <button type="button" class="filter-tab active" data-filter="all">全部 (36)</button>
     <button type="button" class="filter-tab" data-filter="基础杀法">基础杀法</button>
     <button type="button" class="filter-tab" data-filter="进阶杀法">进阶杀法</button>
     <button type="button" class="filter-tab" data-filter="中盘得子">中盘得子</button>
@@ -501,6 +558,38 @@
   </div>
 </dialog>
 
+<dialog id="master-dialog">
+  <form method="dialog" class="dialog-header">
+    <h2>🎯 经典名局 · 猜大师下一手</h2>
+    <button class="icon-button" aria-label="关闭名局库">×</button>
+  </form>
+  <p class="subtle">遮住大师原招，由你独立猜出下一手！猜中大师原招得 100 分，走出同等好棋也会由皮卡鱼酌情给分并展示大师思路。</p>
+  <div class="dialog-toolbar">
+    <div class="side-toggle-row">
+      <label class="switch-label"><input type="radio" name="guess-side" value="w" checked> 猜红方</label>
+      <label class="switch-label"><input type="radio" name="guess-side" value="b"> 猜黑方</label>
+    </div>
+    <button id="btn-guess-current" class="button small-btn" type="button">用当前棋谱猜招</button>
+  </div>
+  <div id="master-list" class="mistake-list"></div>
+</dialog>
+
+<dialog id="repertoire-dialog">
+  <form method="dialog" class="dialog-header">
+    <h2>📚 个人开局武器库（SM-2 遗忘曲线）</h2>
+    <button class="icon-button" aria-label="关闭武器库">×</button>
+  </form>
+  <p class="subtle">把你常下的开局主线、对手常见变招和导入棋谱存为武器库卡片；系统按 SM-2 记忆曲线自动安排到期抽考，不提示直接背招！</p>
+  <div class="dialog-toolbar">
+    <div class="inline-actions">
+      <button id="btn-rep-start-due" class="button primary" type="button">🧠 开始到期抽考</button>
+      <button id="btn-rep-save-current" class="button" type="button">＋ 收藏当前棋局</button>
+    </div>
+    <span id="rep-dialog-stats" class="micro"></span>
+  </div>
+  <div id="repertoire-list" class="mistake-list"></div>
+</dialog>
+
 <script src="rules.js"></script>
 <script src="study.js"></script>
 <script src="lessons.js"></script>
@@ -508,6 +597,10 @@
 <script src="endgames.js"></script>
 <script src="critical.js"></script>
 <script src="audio.js"></script>
+<script src="tree.js"></script>
+<script src="xqf.js"></script>
+<script src="repertoire.js"></script>
+<script src="masters.js"></script>
 <script src="game.js"></script>
 <script src="editor.js"></script>
 <script src="trainer.js"></script>
