@@ -40,7 +40,10 @@ test('study data persistence sanitizes and roundtrips mistakes, courses and dril
   const saved = writeStudyData({
     mistakes: [entry, { bad: true }],
     courseProgress: { cannon: { completions: 3, completedAt: 1000 }, unknown: { completions: 9 } },
-    drillProgress: { 'white-face': { solved: true, attempts: 1, solvedAt: 2000 }, fake: { solved: true, attempts: 1 } }
+    drillProgress: { 'white-face': { solved: true, attempts: 1, solvedAt: 2000 }, fake: { solved: true, attempts: 1 } },
+    endgameProgress: { 'rook-vs-king': { solved: true, bestMoves: 5, attempts: 2, solvedAt: 3000 }, fake: { solved: true } },
+    gameRecords: [{ id: 'g-1', playedAt: 4000, mode: 'engine', aiStrength: 'casual', handicap: 'none', humanSide: 'w', result: 'win', accuracy: 88, mistakes: 1, moves: 34, weakPhase: 'middlegame' }],
+    dailyActivity: { date: '2026-12-29', mistakesPracticed: 2, drillsSolved: 1, endgamesSolved: 1, gamesPlayed: 1 }
   }, process.env.STUDY_DATA_PATH);
 
   assert.equal(saved.mistakes.length, 1);
@@ -49,6 +52,10 @@ test('study data persistence sanitizes and roundtrips mistakes, courses and dril
   assert.equal(saved.courseProgress.unknown, undefined);
   assert.equal(saved.drillProgress['white-face'].solved, true);
   assert.equal(saved.drillProgress.fake, undefined);
+  assert.equal(saved.endgameProgress['rook-vs-king'].bestMoves, 5);
+  assert.equal(saved.endgameProgress.fake, undefined);
+  assert.equal(saved.gameRecords.length, 1);
+  assert.equal(saved.dailyActivity.gamesPlayed, 1);
 
   const loaded = readStudyData(process.env.STUDY_DATA_PATH);
   assert.equal(loaded.mistakes.length, 1);

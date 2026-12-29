@@ -18,8 +18,9 @@
       </div>
     </div>
     <div class="header-meta">
+      <button id="btn-growth" class="pill-button growth-pill" type="button" title="查看今日涨棋计划与实力成长曲线">📈 今日计划 <b id="growth-badge">0/3</b></button>
       <button id="btn-sound" class="pill-button" type="button" aria-pressed="true" title="开关走棋音效">🔊 音效开</button>
-      <span class="local-badge">v1.2.0 · 本地训练</span>
+      <span class="local-badge">v1.3.0 · 本地训练</span>
       <span id="engine-status" role="status">正在连接皮卡鱼…</span>
     </div>
   </header>
@@ -69,19 +70,23 @@
         <label class="switch-label critical-setting">
           <input id="critical-enabled" type="checkbox" checked> 关键局面停下来思考
         </label>
-        <p class="micro">遇到关键变化先独立比较候选走法；熟悉后可关闭。</p>
+        <label class="switch-label critical-setting">
+          <input id="blunder-brake" type="checkbox" checked> 大失误即时刹车（教练模式）
+        </label>
+        <p class="micro">走出大漏着或送杀时，AI 先暂停提醒你退回重算，当场改对涨棋更快。</p>
         <button id="btn-new" class="button primary full">开始新局 <span>↗</span></button>
       </section>
 
       <section class="panel">
-        <div class="eyebrow">02 / 杀法专项训练</div>
+        <div class="eyebrow">02 / 战术与残局专项</div>
         <div class="section-title compact-title">
-          <h2>基本功杀法题</h2>
-          <span id="drill-progress-pill" class="pill">0 / 11</span>
+          <h2>杀法 · 中盘 · 残局</h2>
+          <span id="drill-progress-pill" class="pill">0 / 19</span>
         </div>
-        <p class="subtle">白脸将、马后炮、铁门栓、双车错、卧槽马等 11 组经典一步/两步杀，快速建立杀棋嗅觉。</p>
-        <button id="btn-drill-next" class="button primary full">练下一道杀法 <span>↗</span></button>
-        <button id="btn-drill-list" class="button full secondary-action">查看全部杀法题</button>
+        <p class="subtle">11 组经典杀法 + 8 组中盘抽捉牵闪战术 + 10 局皮卡鱼陪练必胜残局。</p>
+        <button id="btn-drill-next" class="button primary full">⚔ 练下一道杀法/战术 <span>↗</span></button>
+        <button id="btn-drill-list" class="button full secondary-action">查看全部 19 道题库</button>
+        <button id="btn-endgame-list" class="button full secondary-action">♟ 实用残局陪练（<span id="endgame-progress-text">0 / 10</span>）</button>
       </section>
 
       <section class="panel">
@@ -189,6 +194,19 @@
     </section>
 
     <aside class="review-column">
+      <section id="blunder-card" class="blunder-card" aria-labelledby="blunder-title" hidden>
+        <div class="section-title">
+          <h2 id="blunder-title">🛑 教练刹车：发现大失误</h2>
+          <span id="blunder-tag" class="pill">暂停 AI 应招</span>
+        </div>
+        <p id="blunder-message"></p>
+        <div class="blunder-actions">
+          <button id="btn-blunder-undo" class="button primary full" type="button">↶ 退回刚才那步重想</button>
+          <button id="btn-blunder-ref" class="text-button" type="button">对照当时推荐</button>
+          <button id="btn-blunder-continue" class="text-button" type="button">坚持这步，让 AI 继续下 →</button>
+        </div>
+      </section>
+
       <section id="thinking-card" class="thinking-card" aria-labelledby="thinking-title" hidden>
         <div class="section-title">
           <h2 id="thinking-title">这一刻，先想一想</h2>
@@ -201,6 +219,22 @@
           <button id="btn-think-hint" class="text-button">看思路提示</button>
           <button id="btn-think-engine" class="text-button">查看引擎候选</button>
           <button id="btn-think-continue" class="button primary full">我想好了，继续落子</button>
+        </div>
+      </section>
+
+      <section id="endgame-panel" class="panel endgame-panel" hidden>
+        <div class="eyebrow">实用残局陪练</div>
+        <div class="section-title">
+          <h2 id="endgame-title"></h2>
+          <span id="endgame-badge" class="pill"></span>
+        </div>
+        <p id="endgame-goal" class="course-goal"></p>
+        <p id="endgame-status" class="drill-feedback"></p>
+        <p id="endgame-tip-box" class="course-demo" hidden></p>
+        <div class="coach-actions">
+          <button id="btn-endgame-tip" class="text-button" type="button">看残局要领</button>
+          <button id="btn-endgame-retry" class="text-button" type="button">重练本残局 ↶</button>
+          <button id="btn-endgame-next" class="text-button" type="button">下一局残局 ↗</button>
         </div>
       </section>
 
@@ -349,17 +383,45 @@
 
 <dialog id="drill-dialog">
   <form method="dialog" class="dialog-header">
-    <h2>经典杀法专项训练</h2>
-    <button class="icon-button" aria-label="关闭杀法列表">×</button>
+    <h2>杀法与中盘战术题库</h2>
+    <button class="icon-button" aria-label="关闭题库">×</button>
   </form>
-  <p class="subtle">通过高频杀法定式训练培养一眼看穿将杀的能力。支持一步杀与两步连杀，原局进度会自动暂存。</p>
+  <p class="subtle">涵盖基础杀法、进阶连杀与中盘抽捉牵闪得子战术，原局进度会自动暂存。</p>
+  <div id="drill-filters" class="filter-tabs" role="tablist">
+    <button type="button" class="filter-tab active" data-filter="all">全部 (19)</button>
+    <button type="button" class="filter-tab" data-filter="基础杀法">基础杀法</button>
+    <button type="button" class="filter-tab" data-filter="进阶杀法">进阶杀法</button>
+    <button type="button" class="filter-tab" data-filter="中盘得子">中盘得子</button>
+  </div>
   <div id="drill-list" class="mistake-list"></div>
+</dialog>
+
+<dialog id="endgame-dialog">
+  <form method="dialog" class="dialog-header">
+    <h2>实用残局 · 皮卡鱼陪练</h2>
+    <button class="icon-button" aria-label="关闭残局列表">×</button>
+  </form>
+  <p class="subtle">由真实皮卡鱼扮演顽强防守方，把经典必胜残局亲手赢下来才算通关，彻底告别“赢棋不会收官”。</p>
+  <div class="dialog-toolbar">
+    <button id="btn-endgame-next-unsolved" class="button primary" type="button">优先挑战未通关残局 ↗</button>
+    <span id="endgame-dialog-stats" class="micro"></span>
+  </div>
+  <div id="endgame-list" class="mistake-list"></div>
+</dialog>
+
+<dialog id="growth-dialog">
+  <form method="dialog" class="dialog-header">
+    <h2>📈 今日涨棋计划与成长中心</h2>
+    <button class="icon-button" aria-label="关闭成长中心">×</button>
+  </form>
+  <div id="growth-content" class="growth-content"></div>
 </dialog>
 
 <script src="rules.js"></script>
 <script src="study.js"></script>
 <script src="lessons.js"></script>
 <script src="drills.js"></script>
+<script src="endgames.js"></script>
 <script src="critical.js"></script>
 <script src="audio.js"></script>
 <script src="game.js"></script>

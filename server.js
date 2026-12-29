@@ -11,6 +11,7 @@ const { XiangqiRules, START_FEN } = require('./public/rules');
 const { validateStudyEntry } = require('./public/study');
 const { OPENING_COURSES } = require('./public/lessons');
 const { TACTICAL_DRILLS } = require('./public/drills');
+const { PRACTICAL_ENDGAMES } = require('./public/endgames');
 const ENGINE_PATH = process.env.ENGINE_PATH || path.join(__dirname, 'engine', process.platform === 'win32' ? 'Pikafish-Windows-x86-64-universal.exe' : 'pikafish');
 const NNUE_PATH = process.env.NNUE_PATH || path.join(__dirname, 'engine', 'pikafish.nnue');
 const STUDY_DATA_PATH = process.env.STUDY_DATA_PATH || path.join(__dirname, 'data', 'study-data.json');
@@ -125,15 +126,60 @@ function sanitizeStudyData(payload) {
       }
     }
   }
-  return { mistakes, courseProgress, drillProgress, updatedAt: Date.now() };
+  const endgameProgress = {};
+  if (payload.endgameProgress && typeof payload.endgameProgress === 'object') {
+    for (const eg of PRACTICAL_ENDGAMES) {
+      const item = payload.endgameProgress[eg.id];
+      if (item && typeof item === 'object') {
+        const attempts = Number.isSafeInteger(item.attempts) && item.attempts >= 0 ? Math.min(item.attempts, 100000) : 0;
+        const solved = item.solved === true;
+        const bestMoves = Number.isSafeInteger(item.bestMoves) && item.bestMoves > 0 && item.bestMoves <= 500 ? item.bestMoves : null;
+        if (solved || attempts > 0) {
+          endgameProgress[eg.id] = { solved, attempts, bestMoves, solvedAt: Number.isFinite(item.solvedAt) ? item.solvedAt : null };
+        }
+      }
+    }
+  }
+  const gameRecords = [];
+  if (Array.isArray(payload.gameRecords)) {
+    for (const rec of payload.gameRecords.slice(0, 30)) {
+      if (!rec || typeof rec.id !== 'string' || rec.id.length > 120) continue;
+      if (gameRecords.some(r => r.id === rec.id)) continue;
+      gameRecords.push({
+        id: rec.id,
+        playedAt: Number.isFinite(rec.playedAt) ? rec.playedAt : Date.now(),
+        mode: ['engine', 'book', 'free'].includes(rec.mode) ? rec.mode : 'engine',
+        aiStrength: ['novice', 'casual', 'advanced', 'master'].includes(rec.aiStrength) ? rec.aiStrength : 'casual',
+        handicap: ['none', 'knight', 'two_knights', 'rook'].includes(rec.handicap) ? rec.handicap : 'none',
+        humanSide: rec.humanSide === 'b' ? 'b' : 'w',
+        result: ['win', 'loss', 'draw'].includes(rec.result) ? rec.result : 'draw',
+        accuracy: Number.isFinite(rec.accuracy) && rec.accuracy >= 0 && rec.accuracy <= 100 ? Math.round(rec.accuracy) : null,
+        mistakes: Number.isSafeInteger(rec.mistakes) && rec.mistakes >= 0 ? Math.min(rec.mistakes, 600) : 0,
+        moves: Number.isSafeInteger(rec.moves) && rec.moves >= 0 ? Math.min(rec.moves, 600) : 0,
+        weakPhase: ['opening', 'middlegame', 'endgame'].includes(rec.weakPhase) ? rec.weakPhase : null
+      });
+    }
+  }
+  let dailyActivity = null;
+  if (payload.dailyActivity && typeof payload.dailyActivity === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(payload.dailyActivity.date || '')) {
+    const clamp = v => Number.isSafeInteger(v) && v >= 0 ? Math.min(v, 1000) : 0;
+    dailyActivity = {
+      date: payload.dailyActivity.date,
+      mistakesPracticed: clamp(payload.dailyActivity.mistakesPracticed),
+      drillsSolved: clamp(payload.dailyActivity.drillsSolved),
+      endgamesSolved: clamp(payload.dailyActivity.endgamesSolved),
+      gamesPlayed: clamp(payload.dailyActivity.gamesPlayed)
+    };
+  }
+  return { mistakes, courseProgress, drillProgress, endgameProgress, gameRecords, dailyActivity, updatedAt: Date.now() };
 }
 function readStudyData(filePath = STUDY_DATA_PATH) {
   try {
-    if (!fs.existsSync(filePath)) return { mistakes: [], courseProgress: {}, drillProgress: {}, updatedAt: null };
+    if (!fs.existsSync(filePath)) return { mistakes: [], courseProgress: {}, drillProgress: {}, endgameProgress: {}, gameRecords: [], dailyActivity: null, updatedAt: null };
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
     return sanitizeStudyData(raw);
   } catch {
-    return { mistakes: [], courseProgress: {}, drillProgress: {}, updatedAt: null };
+    return { mistakes: [], courseProgress: {}, drillProgress: {}, endgameProgress: {}, gameRecords: [], dailyActivity: null, updatedAt: null };
   }
 }
 function writeStudyData(payload, filePath = STUDY_DATA_PATH) {

@@ -1,10 +1,10 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const vm=require('node:vm');const fs=require('node:fs');const rules=require('../public/rules');
 const study=require('../public/study');
-const lessons=require('../public/lessons'),drills=require('../public/drills'),critical=require('../public/critical');
+const lessons=require('../public/lessons'),drills=require('../public/drills'),endgames=require('../public/endgames'),critical=require('../public/critical');
 const testHints={checked:false};
-const ctx={...rules,...study,...lessons,...drills,...critical,XiangqiBoard:class extends rules.XiangqiRules{},window:{addEventListener(){}},localStorage:{setItem(){},getItem(){return null;}},document:{getElementById(id){if(id==='mistake-dialog'||id==='drill-dialog')return {close(){},open:false};if(id==='show-hints')return testHints;if(id==='book-select'||id==='mode')return {value:''};throw new Error('Unexpected DOM access: '+id);}},clearTimeout,setTimeout,WebSocket:{OPEN:1}};
+const ctx={...rules,...study,...lessons,...drills,...endgames,...critical,XiangqiBoard:class extends rules.XiangqiRules{},window:{addEventListener(){}},localStorage:{setItem(){},getItem(){return null;}},document:{getElementById(id){if(id==='mistake-dialog'||id==='drill-dialog'||id==='endgame-dialog'||id==='growth-dialog')return {close(){},open:false};if(id==='show-hints')return testHints;if(id==='book-select'||id==='mode'||id==='engine-status')return {value:'',textContent:''};throw new Error('Unexpected DOM access: '+id);}},clearTimeout,setTimeout,WebSocket:{OPEN:1}};
 vm.createContext(ctx);vm.runInContext(fs.readFileSync(require.resolve('../public/trainer.js'),'utf8')+'\nglobalThis.Trainer=XiangqiTrainer;globalThis.books=TRAINING_BOOKS;',ctx);
-function game(){const g=Object.create(ctx.Trainer.prototype);g.parseFEN(rules.START_FEN);Object.assign(g,{rootFen:rules.START_FEN,history:[],cursor:0,evaluations:[],mode:'book',aiStrength:'casual',handicap:'none',humanSide:'w',ms:1500,soundEnabled:false,bookGuideArrow:true,demoSpeed:1000,demoMode:null,demoPlaying:false,demoTimer:null,book:ctx.books[0],books:[...ctx.books],mistakes:[],practiceReturn:null,activeMistakeId:null,mistakeFeedback:null,mistakeScoredPly:null,activeDrillId:null,drillStatus:null,drillMessage:'',drillHintShown:false,drillProgress:{},preview:null,batchReview:null,requestId:0,courseId:null,courseVariationId:null,courseFinished:false,courseProgress:{},thinkingEnabled:false,thinkStop:null,thinkingAcknowledged:[],render(){},requestAnalysis(){},persist(){},populateBooks(){},drawBoard(){},clearSelection(){},describeBook(){},saveMistakes(){},saveDrillProgress(){},scheduleServerSync(){},renderMistakeSummary(){},playSound(){},toast(text){throw new Error(text);}});return g;}
+function game(){const g=Object.create(ctx.Trainer.prototype);g.parseFEN(rules.START_FEN);Object.assign(g,{rootFen:rules.START_FEN,history:[],cursor:0,evaluations:[],mode:'book',aiStrength:'casual',handicap:'none',humanSide:'w',ms:1500,soundEnabled:false,bookGuideArrow:true,demoSpeed:1000,demoMode:null,demoPlaying:false,demoTimer:null,blunderBrakeEnabled:true,blunderStop:null,blunderBypassedKey:null,drillFilter:'all',activeEndgameId:null,endgameTipShown:false,endgameSolvedThisRun:false,endgameProgress:{},gameRecords:[],dailyActivity:null,sessionId:'test-session',book:ctx.books[0],books:[...ctx.books],mistakes:[],practiceReturn:null,activeMistakeId:null,mistakeFeedback:null,mistakeScoredPly:null,activeDrillId:null,drillStatus:null,drillMessage:'',drillHintShown:false,drillProgress:{},preview:null,batchReview:null,requestId:0,courseId:null,courseVariationId:null,courseFinished:false,courseProgress:{},thinkingEnabled:false,thinkStop:null,thinkingAcknowledged:[],render(){},renderCoach(){},renderChart(){},renderHistory(){},renderEvaluation(){},renderAnalysis(){},requestAnalysis(){},persist(){},populateBooks(){},drawBoard(){},clearSelection(){},describeBook(){},saveMistakes(){},saveDrillProgress(){},saveEndgameProgress(){},saveGrowthData(){},scheduleServerSync(){},renderMistakeSummary(){},renderGrowthBadge(){},playSound(){},toast(text){throw new Error(text);}});return g;}
 test('book follows the exact line and engine takes over after deviation',()=>{
   const g=game();assert.equal(g.bookMove(),'h2e2');g.commit('h2e2','human');assert.equal(g.bookMove(),'h9g7');g.commit('h9g7','book');g.commit('c3c4','human');assert.equal(g.bookMove(),null);assert.match(g.bookMessage(),/偏离/);
 });
@@ -127,4 +127,24 @@ test('variation demo, hands-on variation practice, and automatic variation detec
   for(const m of g2.book.moves.slice(0,4))g2.commit(m,'book');
   g2.commit('a0a1','human');
   assert.equal(g2.courseVariationId,'cannon-red-left-rook');assert.equal(g2.bookMove(),'b9c7');
+});
+test('blunder brake pauses AI reply on human blunder and allows continuing or undoing',()=>{
+  const g=game();g.mode='engine';g.blunderBrakeEnabled=true;
+  g.evaluations=[{value:20,type:'cp',done:true,bestMove:'h2e2'}];
+  g.commit('b0c2','human');
+  const reqId=g.requestId;
+  g.onAnalysis({id:reqId,fen:g.toFEN(),done:true,data:{bestmove:'h9g7',lines:[{multipv:1,scoreType:'cp',score:240,depth:12,pv:['h9g7']}]}});
+  assert(g.blunderStop);assert.equal(g.blunderStop.index,0);
+  g.continuePastBlunder();
+  assert.equal(g.blunderStop,null);assert(g.blunderBypassedKey);
+  clearTimeout(g.replyTimer);
+});
+test('practical endgame mode tracks completion and restores original game cleanly',()=>{
+  const g=game();g.toast=()=>{};g.commit('h2e2','human');const savedFen=g.toFEN();
+  g.startEndgame('rook-vs-king');
+  assert.equal(g.activeEndgameId,'rook-vs-king');assert.equal(g.endgameProgress['rook-vs-king'].attempts,1);
+  g.syncEndgameCompletion('红方获胜 · 黑方无合法着法');
+  assert.equal(g.endgameProgress['rook-vs-king'].solved,true);
+  g.returnToSession();
+  assert.equal(g.activeEndgameId,null);assert.equal(g.toFEN(),savedFen);
 });

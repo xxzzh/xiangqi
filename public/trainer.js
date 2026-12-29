@@ -49,6 +49,17 @@ class XiangqiTrainer extends XiangqiBoard {
     this.thinkingEnabled = true;
     this.thinkStop = null;
     this.thinkingAcknowledged = [];
+    this.blunderBrakeEnabled = true;
+    this.blunderStop = null;
+    this.blunderBypassedKey = null;
+    this.drillFilter = 'all';
+    this.activeEndgameId = null;
+    this.endgameTipShown = false;
+    this.endgameSolvedThisRun = false;
+    this.endgameProgress = {};
+    this.gameRecords = [];
+    this.dailyActivity = null;
+    this.sessionId = 'g-' + Date.now();
     this.bookGuideArrow = true;
     this.demoSpeed = 1000;
     this.demoMode = null;
@@ -59,6 +70,8 @@ class XiangqiTrainer extends XiangqiBoard {
 
     this.loadCourseProgress();
     this.loadDrillProgress();
+    this.loadEndgameProgress();
+    this.loadGrowthData();
     this.loadMistakes();
     this.restore();
     if (typeof SoundFX !== 'undefined') SoundFX.enabled = this.soundEnabled;
@@ -101,6 +114,7 @@ class XiangqiTrainer extends XiangqiBoard {
     $('think-time').value = String(this.ms);
     $('show-hints').checked = this.hintsVisible;
     $('critical-enabled').checked = this.thinkingEnabled;
+    if ($('blunder-brake')) $('blunder-brake').checked = this.blunderBrakeEnabled;
     if ($('book-guide-arrow')) $('book-guide-arrow').checked = this.bookGuideArrow;
     if ($('demo-speed')) $('demo-speed').value = String(this.demoSpeed);
     this.renderSoundButton();
@@ -252,9 +266,50 @@ class XiangqiTrainer extends XiangqiBoard {
 
     if ($('btn-drill-next')) $('btn-drill-next').onclick = () => this.startNextDrill();
     if ($('btn-drill-list')) $('btn-drill-list').onclick = () => { this.renderDrillDialog(); $('drill-dialog').showModal(); };
+    if ($('drill-filters')) {
+      $('drill-filters').addEventListener('click', e => {
+        const btn = e.target.closest('.filter-tab');
+        if (!btn) return;
+        this.drillFilter = btn.dataset.filter || 'all';
+        this.renderDrillDialog();
+      });
+    }
     if ($('btn-drill-hint')) $('btn-drill-hint').onclick = () => { this.drillHintShown = !this.drillHintShown; this.renderDrillPanel(); };
     if ($('btn-drill-retry')) $('btn-drill-retry').onclick = () => { if (this.activeDrillId) this.startDrill(this.activeDrillId); };
     if ($('btn-drill-advance')) $('btn-drill-advance').onclick = () => this.startNextDrill(this.activeDrillId);
+
+    if ($('btn-endgame-list')) $('btn-endgame-list').onclick = () => { this.renderEndgameDialog(); $('endgame-dialog').showModal(); };
+    if ($('btn-endgame-next-unsolved')) $('btn-endgame-next-unsolved').onclick = () => this.startNextEndgame();
+    if ($('btn-endgame-tip')) $('btn-endgame-tip').onclick = () => { this.endgameTipShown = !this.endgameTipShown; this.renderEndgamePanel(); };
+    if ($('btn-endgame-retry')) $('btn-endgame-retry').onclick = () => { if (this.activeEndgameId) this.startEndgame(this.activeEndgameId); };
+    if ($('btn-endgame-next')) $('btn-endgame-next').onclick = () => this.startNextEndgame(this.activeEndgameId);
+
+    if ($('btn-growth')) $('btn-growth').onclick = () => { this.renderGrowthDialog(); $('growth-dialog').showModal(); };
+    if ($('blunder-brake')) {
+      $('blunder-brake').onchange = () => {
+        this.blunderBrakeEnabled = $('blunder-brake').checked;
+        if (!this.blunderBrakeEnabled) this.blunderStop = null;
+        this.render();
+        this.persist();
+      };
+    }
+    if ($('btn-blunder-undo')) {
+      $('btn-blunder-undo').onclick = () => {
+        const target = Math.max(0, this.cursor - 1);
+        this.blunderStop = null;
+        this.truncate(target);
+      };
+    }
+    if ($('btn-blunder-ref')) {
+      $('btn-blunder-ref').onclick = () => {
+        if (!this.blunderStop) return;
+        this.referenceIndex = this.blunderStop.index;
+        this.renderCoach();
+      };
+    }
+    if ($('btn-blunder-continue')) {
+      $('btn-blunder-continue').onclick = () => this.continuePastBlunder();
+    }
 
     if ($('btn-preview-prev')) $('btn-preview-prev').onclick = () => this.stepPreview(-1);
     if ($('btn-preview-next')) $('btn-preview-next').onclick = () => this.stepPreview(1);
@@ -315,7 +370,8 @@ class XiangqiTrainer extends XiangqiBoard {
     window.addEventListener('beforeunload', () => this.persist());
     document.addEventListener('keydown', e => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) ||
-          $('import-dialog')?.open || $('mistake-dialog')?.open || $('drill-dialog')?.open) return;
+          $('import-dialog')?.open || $('mistake-dialog')?.open || $('drill-dialog')?.open ||
+          $('endgame-dialog')?.open || $('growth-dialog')?.open) return;
       if (e.key === 'Escape' && this.preview) { e.preventDefault(); this.exitPreview(); return; }
       if (e.key === ' ' && this.demoMode) { e.preventDefault(); this.toggleDemoPlay(); return; }
       if (this.preview) {
@@ -343,6 +399,12 @@ class XiangqiTrainer extends XiangqiBoard {
     this.drillStatus = null;
     this.drillMessage = '';
     this.drillHintShown = false;
+    this.activeEndgameId = null;
+    this.endgameTipShown = false;
+    this.endgameSolvedThisRun = false;
+    this.blunderStop = null;
+    this.blunderBypassedKey = null;
+    this.sessionId = 'g-' + Date.now();
     this.referenceIndex = null;
 
     if (useBook) {
@@ -407,9 +469,13 @@ class XiangqiTrainer extends XiangqiBoard {
         ? `正在自动回放本局 · 第 ${this.cursor} / ${this.history.length} 手`
         : `自动回放已暂停 · 第 ${this.cursor} / ${this.history.length} 手`;
     }
+    if (this.activeEndgameId) {
+      const eg = this.currentEndgame();
+      return eg ? `实用残局 · ${eg.title} · 第 ${Math.ceil(this.cursor / 2)} / ${eg.targetRounds} 回合（皮卡鱼防守中）` : '实用残局陪练中';
+    }
     if (this.activeDrillId) {
       const drill = this.currentDrill();
-      return drill ? `杀法专项 · ${drill.title}（${drill.movesToMate} 步杀）` : '杀法专项训练中';
+      return drill ? `杀法战术 · ${drill.title}` : '杀法战术训练中';
     }
     if (cState?.status === 'complete') return cState.variation ? `变招“${cState.variation.title}”演练完成！可切回主线或继续实战。` : '本课演练已完成。查看课程要点后，点“从这里继续实战”继续练习。';
     if (this.mode !== 'book') {
@@ -436,6 +502,7 @@ class XiangqiTrainer extends XiangqiBoard {
       return;
     }
     if (this.batchReview) { this.toast('正在全盘复盘，请稍候或先取消复盘。'); return; }
+    if (this.blunderStop) { this.toast('教练已暂停，请先在右侧选择退回重想或继续下。'); return; }
     if (this.gameOver || this.thinkStop || this.cursor !== this.history.length) return;
     if (this.activeDrillId && (this.drillStatus === 'solved' || this.turn !== 'w')) return;
     if (!this.activeDrillId && this.mode !== 'free' && (this.paused || this.turn !== this.humanSide)) return;
@@ -495,6 +562,7 @@ class XiangqiTrainer extends XiangqiBoard {
             this.mistakeFeedback = verdict;
             if (verdict.status === 'passed') this.recordMistakeOutcome(entry, true);
           }
+          this.bumpDailyActivity?.('mistakesPracticed');
           this.saveMistakes();
         }
       }
@@ -536,6 +604,8 @@ class XiangqiTrainer extends XiangqiBoard {
     this.stopBatchReview(false);
     this.exitPreview(false);
     this.thinkStop = null;
+    this.blunderStop = null;
+    this.blunderBypassedKey = null;
     this.lessonRevealKey = null;
     this.cancelAnalysis();
     this.paused = true;
@@ -566,6 +636,8 @@ class XiangqiTrainer extends XiangqiBoard {
     this.stopBatchReview(false);
     this.exitPreview(false);
     this.thinkStop = null;
+    this.blunderStop = null;
+    this.blunderBypassedKey = null;
     this.lessonRevealKey = null;
     this.mistakeFeedback = null;
     this.mistakeScoredPly = null;
@@ -670,13 +742,33 @@ class XiangqiTrainer extends XiangqiBoard {
     }
     this.considerCritical(msg.data);
 
-    if (this.paused || this.thinkStop || this.mode === 'free' || this.activeDrillId ||
+    if (this.paused || this.thinkStop || this.blunderStop || this.mode === 'free' || this.activeDrillId ||
         this.turn === this.humanSide || this.cursor !== this.history.length || this.gameOver) return;
 
+    if (this.blunderBrakeEnabled && !this.activeEndgameId && !this.demoMode && this.cursor > 0 && typeof shouldTriggerBlunderBrake === 'function') {
+      const lastMove = this.history[this.cursor - 1];
+      const beforeEval = this.evaluations[this.cursor - 1];
+      const key = `${this.cursor}|${lastMove.uci}`;
+      if (this.blunderBypassedKey !== key) {
+        const brake = shouldTriggerBlunderBrake(lastMove, beforeEval, this.currentEval);
+        if (brake.trigger) {
+          this.blunderStop = { key, label: brake.label, message: brake.message, index: this.cursor - 1 };
+          this.playSound('wrong');
+          this.render();
+          return;
+        }
+      }
+    }
+
+    this.scheduleAiReply(msg.id, msg.fen, msg.data);
+  }
+
+  scheduleAiReply(reqId, fen, data) {
     const bookMove = this.bookMove();
+    const strength = this.activeEndgameId ? (this.aiStrength === 'master' ? 'master' : 'advanced') : this.aiStrength;
     const engineMove = typeof pickSparringMove === 'function'
-      ? pickSparringMove(msg.data.lines, msg.data.bestmove, this.aiStrength)
-      : msg.data.bestmove;
+      ? pickSparringMove(data.lines, data.bestmove, strength)
+      : data.bestmove;
     const move = bookMove || engineMove;
     if (!move || move === '(none)' || move === '0000') {
       this.paused = true;
@@ -685,10 +777,22 @@ class XiangqiTrainer extends XiangqiBoard {
       return;
     }
     this.replyTimer = setTimeout(() => {
-      if (msg.id === this.requestId && !this.paused && msg.fen === this.toFEN()) {
+      if (reqId === this.requestId && !this.paused && !this.blunderStop && fen === this.toFEN()) {
         this.commit(move, bookMove ? 'book' : 'engine');
       }
     }, 320);
+  }
+
+  continuePastBlunder() {
+    if (!this.blunderStop) return;
+    this.blunderBypassedKey = this.blunderStop.key;
+    this.blunderStop = null;
+    this.render();
+    if (this.lastData && !this.gameOver && !this.paused && this.turn !== this.humanSide) {
+      this.scheduleAiReply(this.requestId, this.toFEN(), this.lastData);
+    } else {
+      this.requestAnalysis();
+    }
   }
 
   // ===== Book Auto-Demo & Game Auto-Replay =====
@@ -856,6 +960,8 @@ class XiangqiTrainer extends XiangqiBoard {
     this.courseFinished = false;
     this.courseDepartureSeen = false;
     this.thinkStop = null;
+    this.blunderStop = null;
+    this.blunderBypassedKey = null;
     this.lessonRevealKey = null;
 
     this.rootFen = course.fen;
@@ -1048,10 +1154,11 @@ class XiangqiTrainer extends XiangqiBoard {
     $('engine-status').textContent = '● 皮卡鱼已就绪';
     this.setPosition(savedCursor);
     this.captureMistakes();
+    this.recordCurrentGame?.();
     this.render();
     this.persist();
     this.playSound('success');
-    this.toast('全盘复盘完成！已生成局势报告并收录失误到错题本。');
+    this.toast('全盘复盘完成！已生成局势报告并更新成长记录与错题本。');
   }
 
   stopBatchReview(reRender = true) {
@@ -1166,6 +1273,9 @@ class XiangqiTrainer extends XiangqiBoard {
     this.practiceReturn = saved;
     this.activeMistakeId = null;
     this.mistakeFeedback = null;
+    this.activeEndgameId = null;
+    this.endgameSolvedThisRun = false;
+    this.blunderStop = null;
     this.activeDrillId = drill.id;
     this.drillStatus = 'active';
     this.drillMessage = drill.goal;
@@ -1206,6 +1316,7 @@ class XiangqiTrainer extends XiangqiBoard {
       this.drillProgress[drill.id] = progress;
       this.drillStatus = 'solved';
       this.drillMessage = result.message;
+      this.bumpDailyActivity?.('drillsSolved');
       this.saveDrillProgress();
       this.playSound('success');
       this.render();
@@ -1269,8 +1380,16 @@ class XiangqiTrainer extends XiangqiBoard {
   renderDrillDialog() {
     const list = $('drill-list');
     if (!list || typeof TACTICAL_DRILLS === 'undefined') return;
+    if ($('drill-filters')) {
+      for (const btn of $('drill-filters').querySelectorAll('.filter-tab')) {
+        btn.classList.toggle('active', (btn.dataset.filter || 'all') === this.drillFilter);
+      }
+    }
     list.replaceChildren();
-    for (const drill of TACTICAL_DRILLS) {
+    const filtered = this.drillFilter === 'all'
+      ? TACTICAL_DRILLS
+      : TACTICAL_DRILLS.filter(d => d.category === this.drillFilter);
+    for (const drill of filtered) {
       const progress = this.drillProgress[drill.id];
       const item = document.createElement('article');
       item.className = 'mistake-item';
@@ -1280,7 +1399,7 @@ class XiangqiTrainer extends XiangqiBoard {
       title.textContent = drill.title;
       const tag = document.createElement('span');
       tag.className = `status-tag ${progress?.solved ? 'mastered' : ''}`;
-      tag.textContent = progress?.solved ? '已通关' : `${drill.difficulty} · ${drill.movesToMate}步杀`;
+      tag.textContent = progress?.solved ? '已通关' : `${drill.difficulty} · ${drill.type === 'tactic' ? '中盘得子' : `${drill.movesToMate}步杀`}`;
       head.append(title, tag);
 
       const desc = document.createElement('p');
@@ -1295,6 +1414,394 @@ class XiangqiTrainer extends XiangqiBoard {
       item.append(head, desc, btn);
       list.appendChild(item);
     }
+  }
+
+  // ===== Practical Endgames (Pikafish Defense) =====
+  currentEndgame() {
+    if (!this.activeEndgameId || typeof PRACTICAL_ENDGAMES === 'undefined') return null;
+    return PRACTICAL_ENDGAMES.find(e => e.id === this.activeEndgameId) || null;
+  }
+
+  loadEndgameProgress() {
+    if (typeof PRACTICAL_ENDGAMES === 'undefined') return;
+    try {
+      const saved = JSON.parse(localStorage.getItem('xiangqi-endgames-v1'));
+      for (const eg of PRACTICAL_ENDGAMES) {
+        const item = saved?.[eg.id];
+        if (item && typeof item === 'object') {
+          const attempts = Number.isSafeInteger(item.attempts) && item.attempts >= 0 ? item.attempts : 0;
+          const bestMoves = Number.isSafeInteger(item.bestMoves) && item.bestMoves > 0 ? item.bestMoves : null;
+          if (item.solved || attempts > 0) {
+            this.endgameProgress[eg.id] = { solved: item.solved === true, attempts, bestMoves, solvedAt: Number.isFinite(item.solvedAt) ? item.solvedAt : null };
+          }
+        }
+      }
+    } catch {}
+  }
+
+  saveEndgameProgress() {
+    try { localStorage.setItem('xiangqi-endgames-v1', JSON.stringify(this.endgameProgress)); } catch {}
+    this.scheduleServerSync();
+  }
+
+  startNextEndgame(excludeId = null) {
+    if (typeof PRACTICAL_ENDGAMES === 'undefined' || !PRACTICAL_ENDGAMES.length) return;
+    const unsolved = PRACTICAL_ENDGAMES.find(e => e.id !== excludeId && !this.endgameProgress[e.id]?.solved);
+    const idx = excludeId ? PRACTICAL_ENDGAMES.findIndex(e => e.id === excludeId) : -1;
+    const next = unsolved || PRACTICAL_ENDGAMES[(idx + 1) % PRACTICAL_ENDGAMES.length];
+    this.startEndgame(next.id);
+  }
+
+  startEndgame(endgameId) {
+    if (typeof PRACTICAL_ENDGAMES === 'undefined') return;
+    const eg = PRACTICAL_ENDGAMES.find(e => e.id === endgameId);
+    if (!eg) return;
+    this.stopDemo(false);
+    this.stopBatchReview(false);
+    this.exitPreview(false);
+    this.cancelAnalysis();
+
+    const saved = this.practiceReturn || this.sessionData();
+    this.practiceReturn = saved;
+    this.activeMistakeId = null;
+    this.mistakeFeedback = null;
+    this.activeDrillId = null;
+    this.drillStatus = null;
+    this.activeEndgameId = eg.id;
+    this.endgameTipShown = false;
+    this.endgameSolvedThisRun = false;
+    this.blunderStop = null;
+    this.courseId = null;
+    this.courseVariationId = null;
+    this.thinkStop = null;
+    this.referenceIndex = null;
+
+    const progress = this.endgameProgress[eg.id] || { solved: false, attempts: 0, bestMoves: null, solvedAt: null };
+    progress.attempts++;
+    this.endgameProgress[eg.id] = progress;
+    this.saveEndgameProgress();
+
+    this.mode = 'engine';
+    this.humanSide = 'w';
+    this.rootFen = eg.fen;
+    this.history = [];
+    this.cursor = 0;
+    this.evaluations = [];
+    this.currentEval = null;
+    this.lastData = null;
+    this.paused = false;
+    this.parseFEN(eg.fen);
+    if ($('endgame-dialog')?.open) $('endgame-dialog').close();
+    this.render();
+    this.requestAnalysis();
+    this.persist();
+  }
+
+  syncEndgameCompletion(outcome) {
+    if (!this.activeEndgameId || this.endgameSolvedThisRun || !outcome?.startsWith('红方获胜')) return;
+    const eg = this.currentEndgame();
+    if (!eg) return;
+    this.endgameSolvedThisRun = true;
+    const rounds = Math.max(1, Math.ceil(this.history.length / 2));
+    const prev = this.endgameProgress[eg.id] || { solved: false, attempts: 1, bestMoves: null, solvedAt: null };
+    this.endgameProgress[eg.id] = {
+      solved: true,
+      attempts: Math.max(1, prev.attempts),
+      bestMoves: prev.bestMoves ? Math.min(prev.bestMoves, rounds) : rounds,
+      solvedAt: Date.now()
+    };
+    this.bumpDailyActivity?.('endgamesSolved');
+    this.saveEndgameProgress();
+    this.playSound('success');
+    this.toast(`恭喜通关实用残局「${eg.title}」（用时 ${rounds} 回合）！`);
+  }
+
+  renderEndgameSummary() {
+    const el = $('endgame-progress-text');
+    if (!el || typeof PRACTICAL_ENDGAMES === 'undefined') return;
+    const solved = PRACTICAL_ENDGAMES.filter(e => this.endgameProgress[e.id]?.solved).length;
+    el.textContent = `${solved} / ${PRACTICAL_ENDGAMES.length}`;
+  }
+
+  renderEndgamePanel() {
+    const panel = $('endgame-panel');
+    if (!panel) return;
+    const eg = this.currentEndgame();
+    panel.hidden = !eg;
+    if (!eg) return;
+    const rounds = Math.ceil(this.cursor / 2);
+    $('endgame-title').textContent = eg.title;
+    $('endgame-badge').textContent = `${eg.difficulty} · 目标 ${eg.targetRounds} 回合`;
+    $('endgame-goal').textContent = eg.goal;
+    const st = $('endgame-status');
+    if (this.endgameSolvedThisRun) {
+      st.textContent = `通关成功！共耗时 ${rounds} 回合击破皮卡鱼防线。`;
+      st.className = 'drill-feedback solved';
+    } else if (this.gameOver) {
+      st.textContent = `${this.outcome()}。可点“重练本残局”再来一次。`;
+      st.className = 'drill-feedback wrong';
+    } else {
+      st.textContent = `已走 ${rounds} / 目标 ${eg.targetRounds} 回合 · 皮卡鱼正在顽强防守`;
+      st.className = 'drill-feedback';
+    }
+    const tipBox = $('endgame-tip-box');
+    tipBox.hidden = !this.endgameTipShown;
+    if (this.endgameTipShown) tipBox.textContent = `残局要领：${eg.tip}`;
+    $('btn-endgame-tip').textContent = this.endgameTipShown ? '收起要领' : '看残局要领';
+  }
+
+  renderEndgameDialog() {
+    const list = $('endgame-list');
+    if (!list || typeof PRACTICAL_ENDGAMES === 'undefined') return;
+    const solvedCount = PRACTICAL_ENDGAMES.filter(e => this.endgameProgress[e.id]?.solved).length;
+    if ($('endgame-dialog-stats')) $('endgame-dialog-stats').textContent = `已通关 ${solvedCount} / ${PRACTICAL_ENDGAMES.length}`;
+    list.replaceChildren();
+    for (const eg of PRACTICAL_ENDGAMES) {
+      const p = this.endgameProgress[eg.id];
+      const item = document.createElement('article');
+      item.className = 'mistake-item';
+      const head = document.createElement('div');
+      head.className = 'mistake-item-head';
+      const title = document.createElement('strong');
+      title.textContent = eg.title;
+      const tag = document.createElement('span');
+      tag.className = `status-tag ${p?.solved ? 'mastered' : ''}`;
+      tag.textContent = p?.solved ? `已通关${p.bestMoves ? ` · 最佳${p.bestMoves}回合` : ''}` : `${eg.difficulty} · ${eg.category}`;
+      head.append(title, tag);
+
+      const desc = document.createElement('p');
+      desc.className = 'subtle';
+      desc.textContent = `${eg.goal}${p?.attempts ? `（已练习 ${p.attempts} 次）` : ''}`;
+
+      const btn = document.createElement('button');
+      btn.className = 'button primary';
+      btn.textContent = p?.solved ? '再次巩固' : '挑战皮卡鱼防守';
+      btn.onclick = () => this.startEndgame(eg.id);
+
+      item.append(head, desc, btn);
+      list.appendChild(item);
+    }
+  }
+
+  // ===== Daily Training Plan & Growth Center =====
+  todayKey() { return new Date().toISOString().slice(0, 10); }
+
+  loadGrowthData() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('xiangqi-growth-v1'));
+      if (Array.isArray(saved?.gameRecords)) this.gameRecords = saved.gameRecords.slice(0, 30);
+      if (saved?.dailyActivity && saved.dailyActivity.date === this.todayKey()) this.dailyActivity = saved.dailyActivity;
+    } catch {}
+  }
+
+  saveGrowthData() {
+    try {
+      localStorage.setItem('xiangqi-growth-v1', JSON.stringify({
+        gameRecords: this.gameRecords,
+        dailyActivity: this.dailyActivity
+      }));
+    } catch {}
+    this.scheduleServerSync();
+  }
+
+  bumpDailyActivity(field) {
+    const today = this.todayKey();
+    if (!this.dailyActivity || this.dailyActivity.date !== today) {
+      this.dailyActivity = { date: today, mistakesPracticed: 0, drillsSolved: 0, endgamesSolved: 0, gamesPlayed: 0 };
+    }
+    if (typeof this.dailyActivity[field] === 'number') this.dailyActivity[field]++;
+    this.saveGrowthData();
+    this.renderGrowthBadge();
+  }
+
+  recordCurrentGame(outcomeText = '') {
+    if (this.activeDrillId || this.activeEndgameId || this.demoMode || this.history.length < 6) return;
+    if (typeof summarizeGameReview !== 'function' || typeof detectWeakPhase !== 'function') return;
+    const summary = summarizeGameReview(this.history, this.evaluations);
+    const humanStats = summary.stats[this.humanSide];
+    const phase = detectWeakPhase(this.history, this.evaluations, this.humanSide);
+    let result = 'draw';
+    if (outcomeText.startsWith('红方获胜')) result = this.humanSide === 'w' ? 'win' : 'loss';
+    else if (outcomeText.startsWith('黑方获胜')) result = this.humanSide === 'b' ? 'win' : 'loss';
+    else if (this.currentEval?.done && this.currentEval.type === 'cp') {
+      const myScore = this.currentEval.value * (this.humanSide === 'w' ? 1 : -1);
+      if (myScore >= 250) result = 'win';
+      else if (myScore <= -250) result = 'loss';
+    }
+
+    const record = {
+      id: this.sessionId || ('g-' + Date.now()),
+      playedAt: Date.now(),
+      mode: this.mode,
+      aiStrength: this.aiStrength,
+      handicap: this.handicap,
+      humanSide: this.humanSide,
+      result,
+      accuracy: humanStats.accuracy,
+      mistakes: humanStats.mistake,
+      moves: this.history.length,
+      weakPhase: phase.weakest
+    };
+    const exists = this.gameRecords.some(r => r.id === record.id);
+    this.gameRecords = [record, ...this.gameRecords.filter(r => r.id !== record.id)].slice(0, 30);
+    if (!exists) this.bumpDailyActivity('gamesPlayed');
+    else this.saveGrowthData();
+  }
+
+  getTrainingPlan() {
+    if (typeof buildTrainingPlan !== 'function') return null;
+    return buildTrainingPlan({
+      mistakes: this.mistakes,
+      drillProgress: this.drillProgress,
+      endgameProgress: this.endgameProgress,
+      gameRecords: this.gameRecords,
+      aiStrength: this.aiStrength,
+      dailyActivity: this.dailyActivity,
+      totalDrills: typeof TACTICAL_DRILLS !== 'undefined' ? TACTICAL_DRILLS.length : 19,
+      totalEndgames: typeof PRACTICAL_ENDGAMES !== 'undefined' ? PRACTICAL_ENDGAMES.length : 10,
+      today: this.todayKey()
+    });
+  }
+
+  renderGrowthBadge() {
+    const badge = $('growth-badge');
+    if (!badge) return;
+    const plan = this.getTrainingPlan();
+    if (plan) badge.textContent = `${plan.completedTasks}/${plan.totalTasks}`;
+  }
+
+  renderGrowthDialog() {
+    const container = $('growth-content');
+    const plan = this.getTrainingPlan();
+    if (!container || !plan) return;
+    container.replaceChildren();
+
+    // Section 1: Today's 3-step checklist
+    const sec1 = document.createElement('section');
+    sec1.className = 'growth-section';
+    const h1 = document.createElement('h3');
+    h1.textContent = `今日 15 分钟涨棋打卡（已完成 ${plan.completedTasks} / ${plan.totalTasks}）`;
+    const list = document.createElement('div');
+    list.className = 'plan-list';
+    for (const task of plan.tasks) {
+      const row = document.createElement('div');
+      row.className = `plan-item ${task.done ? 'done' : ''}`;
+      const title = document.createElement('span');
+      title.textContent = `${task.done ? '✅' : '⬜'} ${task.title}`;
+      const right = document.createElement('div');
+      right.className = 'plan-item-right';
+      const prog = document.createElement('span');
+      prog.className = 'micro';
+      prog.textContent = task.progressText;
+      right.appendChild(prog);
+      if (!task.done) {
+        const go = document.createElement('button');
+        go.className = 'button primary small-btn';
+        go.type = 'button';
+        go.textContent = '去完成';
+        go.onclick = () => {
+          $('growth-dialog')?.close();
+          if (task.action === 'mistakes') this.practiceNextMistake();
+          else if (task.action === 'drill') this.startNextDrill();
+          else if (task.action === 'endgame') this.startNextEndgame();
+          else this.startNew(false);
+        };
+        right.appendChild(go);
+      }
+      row.append(title, right);
+      list.appendChild(row);
+    }
+    sec1.append(h1, list);
+
+    // Section 2: Strength advice & metrics
+    const sec2 = document.createElement('section');
+    sec2.className = 'growth-section';
+    const h2 = document.createElement('h3');
+    h2.textContent = '实力画像与 AI 陪练升档建议';
+    const grid = document.createElement('div');
+    grid.className = 'growth-stats-grid';
+    const metrics = [
+      [plan.summary.avgAccuracy === null ? '—' : `${plan.summary.avgAccuracy}%`, '近10局参考准确度'],
+      [`${plan.summary.drillsSolved} / ${plan.summary.totalDrills}`, '杀法与中盘战术'],
+      [`${plan.summary.endgamesSolved} / ${plan.summary.totalEndgames}`, '实用残局通关']
+    ];
+    for (const [val, label] of metrics) {
+      const card = document.createElement('div');
+      card.className = 'growth-metric';
+      const st = document.createElement('strong');
+      st.textContent = val;
+      const sp = document.createElement('span');
+      sp.textContent = label;
+      card.append(st, sp);
+      grid.appendChild(card);
+    }
+    const weakP = document.createElement('p');
+    weakP.className = 'subtle';
+    weakP.textContent = `阶段诊断：${plan.summary.weakPhaseAdvice}`;
+
+    const advice = document.createElement('div');
+    advice.className = `advice-box ${plan.strengthAdvice.type}`;
+    const advText = document.createElement('span');
+    advText.textContent = plan.strengthAdvice.message;
+    advice.appendChild(advText);
+    if (plan.strengthAdvice.type === 'upgrade' || plan.strengthAdvice.type === 'stepdown') {
+      const btn = document.createElement('button');
+      btn.className = 'button primary small-btn';
+      btn.type = 'button';
+      btn.textContent = `一键切换为「${SPARRING_STRENGTHS[plan.strengthAdvice.nextStrength].label.split(' · ')[0]}」`;
+      btn.onclick = () => {
+        this.aiStrength = plan.strengthAdvice.nextStrength;
+        if ($('ai-strength')) $('ai-strength').value = this.aiStrength;
+        this.updateStrengthHint();
+        this.render();
+        this.persist();
+        $('growth-dialog')?.close();
+        this.toast(`已调整 AI 陪练棋力为：${SPARRING_STRENGTHS[this.aiStrength].label}`);
+      };
+      advice.appendChild(btn);
+    }
+    sec2.append(h2, grid, weakP, advice);
+
+    // Section 3: Recent sparring records
+    const sec3 = document.createElement('section');
+    sec3.className = 'growth-section';
+    const h3 = document.createElement('h3');
+    h3.textContent = `近期对局记录（近 ${plan.summary.recentGamesCount} 局 · ${plan.summary.wins}胜 ${plan.summary.losses}负 ${plan.summary.draws}和）`;
+    sec3.appendChild(h3);
+    if (!this.gameRecords.length) {
+      const empty = document.createElement('p');
+      empty.className = 'subtle';
+      empty.textContent = '完成一局陪练或点“全盘复盘”后，这里会自动记录你的准确度走势和薄弱阶段。';
+      sec3.appendChild(empty);
+    } else {
+      for (const rec of this.gameRecords.slice(0, 8)) {
+        const row = document.createElement('div');
+        row.className = 'record-row';
+        const left = document.createElement('span');
+        const tierLabel = SPARRING_STRENGTHS[rec.aiStrength]?.label.split(' · ')[0] || rec.aiStrength;
+        left.textContent = `${new Date(rec.playedAt).toLocaleDateString('zh-CN')} · ${tierLabel} · ${rec.moves}手`;
+        const right = document.createElement('span');
+        const badge = document.createElement('span');
+        badge.className = `record-badge ${rec.result}`;
+        badge.textContent = rec.result === 'win' ? '胜' : rec.result === 'loss' ? '负' : '和';
+        const acc = document.createElement('span');
+        acc.textContent = ` 准确度 ${rec.accuracy === null ? '—' : rec.accuracy + '%'} · 大失误 ${rec.mistakes}`;
+        right.append(badge, acc);
+        row.append(left, right);
+        sec3.appendChild(row);
+      }
+    }
+
+    container.append(sec1, sec2, sec3);
+  }
+
+  renderBlunderCard() {
+    const card = $('blunder-card');
+    if (!card) return;
+    card.hidden = !this.blunderStop;
+    if (!this.blunderStop) return;
+    $('blunder-tag').textContent = this.blunderStop.label || '大失误提醒';
+    $('blunder-message').textContent = this.blunderStop.message;
   }
 
   // ===== Board & UI Rendering =====
@@ -1369,14 +1876,20 @@ class XiangqiTrainer extends XiangqiBoard {
     this.syncCourseCompletion();
     const outcome = this.outcome();
     this.gameOver = Boolean(outcome);
-    $('position-label').textContent = this.activeDrillId
-      ? (this.drillStatus === 'solved' ? '杀法通关！' : (this.currentDrill()?.title || '杀法训练'))
-      : (outcome || (this.cursor !== this.history.length ? '回看这一刻的选择' : this.cursor ? `第 ${Math.floor(this.cursor / 2) + 1} 回合 · ${this.turn === 'w' ? '红' : '黑'}方行棋` : '从第一步，开始积累'));
-    $('session-label').textContent = this.demoMode === 'book' ? '自动打谱' : this.demoMode === 'replay' ? '自动回放' : this.activeDrillId ? '杀法专项' : this.courseId ? '讲解课程' : this.mode === 'book' ? '棋谱陪练' : this.mode === 'free' ? '自由分析' : '引擎陪练';
+    if (this.gameOver) {
+      this.syncEndgameCompletion?.(outcome);
+      if (outcome.includes('获胜')) this.recordCurrentGame?.(outcome);
+    }
+    $('position-label').textContent = this.activeEndgameId
+      ? (this.endgameSolvedThisRun ? '残局通关！' : (this.currentEndgame()?.title || '实用残局'))
+      : this.activeDrillId
+        ? (this.drillStatus === 'solved' ? '挑战通关！' : (this.currentDrill()?.title || '杀法战术'))
+        : (outcome || (this.cursor !== this.history.length ? '回看这一刻的选择' : this.cursor ? `第 ${Math.floor(this.cursor / 2) + 1} 回合 · ${this.turn === 'w' ? '红' : '黑'}方行棋` : '从第一步，开始积累'));
+    $('session-label').textContent = this.demoMode === 'book' ? '自动打谱' : this.demoMode === 'replay' ? '自动回放' : this.activeEndgameId ? '实用残局' : this.activeDrillId ? '杀法战术' : this.courseId ? '讲解课程' : this.mode === 'book' ? '棋谱陪练' : this.mode === 'free' ? '自由分析' : '引擎陪练';
     const checking = !this.gameOver && this.isKingExposed(this.turn === 'w' ? 'K' : 'k');
-    $('turn-text').textContent = this.demoPlaying ? '自动演示中' : this.preview ? '变化推演中' : this.gameOver ? '已结束' : this.thinkStop ? '思考停点' : this.paused ? '复盘 / 已暂停' : `${this.turn === 'w' ? '红' : '黑'}方${checking ? '被将军' : '走棋'}`;
+    $('turn-text').textContent = this.blunderStop ? '教练刹车中' : this.demoPlaying ? '自动演示中' : this.preview ? '变化推演中' : this.gameOver ? '已结束' : this.thinkStop ? '思考停点' : this.paused ? '复盘 / 已暂停' : `${this.turn === 'w' ? '红' : '黑'}方${checking ? '被将军' : '走棋'}`;
     $('btn-pause').textContent = this.paused ? '继续陪练' : '暂停陪练';
-    $('btn-pause').disabled = this.gameOver || Boolean(this.thinkStop) || Boolean(this.activeDrillId) || Boolean(this.demoMode) || this.cursor !== this.history.length || this.courseState()?.status === 'complete';
+    $('btn-pause').disabled = this.gameOver || Boolean(this.thinkStop) || Boolean(this.blunderStop) || Boolean(this.activeDrillId) || Boolean(this.demoMode) || this.cursor !== this.history.length || this.courseState()?.status === 'complete';
     $('btn-undo').disabled = (this.cursor === 0 && !this.activeDrillId) || Boolean(this.demoMode);
     $('btn-retry').disabled = (!this.activeDrillId && !this.history.slice(0, this.cursor).some(m => m.source === 'human')) || Boolean(this.demoMode);
     $('btn-continue').hidden = this.cursor === this.history.length || Boolean(this.activeDrillId) || Boolean(this.demoMode);
@@ -1386,11 +1899,13 @@ class XiangqiTrainer extends XiangqiBoard {
     if ($('btn-next-mistake')) {
       $('btn-next-mistake').hidden = !this.activeMistakeId || this.mistakes.length <= 1;
     }
-    $('practice-label').textContent = this.activeDrillId
-      ? `杀法训练中 · ${this.currentDrill()?.title || ''}（原局已暂存）`
-      : this.activeMistakeId
-        ? '错题重练 · 先独立尝试，系统会自动判定是否过关'
-        : '';
+    $('practice-label').textContent = this.activeEndgameId
+      ? `实用残局陪练 · ${this.currentEndgame()?.title || ''}（原局已暂存）`
+      : this.activeDrillId
+        ? `杀法战术训练 · ${this.currentDrill()?.title || ''}（原局已暂存）`
+        : this.activeMistakeId
+          ? '错题重练 · 先独立尝试，系统会自动判定是否过关'
+          : '';
 
     this.renderDemoBanner();
     this.renderPreviewBanner();
@@ -1404,6 +1919,10 @@ class XiangqiTrainer extends XiangqiBoard {
     this.renderMistakeSummary();
     this.renderDrillSummary();
     this.renderDrillPanel();
+    this.renderEndgameSummary?.();
+    this.renderEndgamePanel?.();
+    this.renderBlunderCard?.();
+    this.renderGrowthBadge?.();
     this.renderCourse();
     this.renderThinking();
   }
@@ -2108,6 +2627,9 @@ class XiangqiTrainer extends XiangqiBoard {
     this.cancelAnalysis();
     this.activeDrillId = null;
     this.drillStatus = null;
+    this.activeEndgameId = null;
+    this.endgameSolvedThisRun = false;
+    this.blunderStop = null;
     this.applySession({
       rootFen: entry.rootFen,
       moves: entry.moves.map(uci => ({ uci, source: 'record' })),
@@ -2146,6 +2668,9 @@ class XiangqiTrainer extends XiangqiBoard {
       this.cancelAnalysis();
       this.activeDrillId = null;
       this.drillStatus = null;
+      this.activeEndgameId = null;
+      this.endgameSolvedThisRun = false;
+      this.blunderStop = null;
       this.applySession(this.practiceReturn);
       this.practiceReturn = null;
       this.activeMistakeId = null;
@@ -2213,18 +2738,58 @@ class XiangqiTrainer extends XiangqiBoard {
           }
         }
       }
+      if (remote.endgameProgress && typeof remote.endgameProgress === 'object') {
+        for (const [id, item] of Object.entries(remote.endgameProgress)) {
+          const local = this.endgameProgress[id];
+          if (!local || (item.solved && !local.solved) || item.attempts > local.attempts) {
+            this.endgameProgress[id] = {
+              solved: Boolean(local?.solved || item.solved),
+              attempts: Math.max(local?.attempts || 0, item.attempts || 0),
+              bestMoves: local?.bestMoves && item.bestMoves ? Math.min(local.bestMoves, item.bestMoves) : (local?.bestMoves || item.bestMoves || null),
+              solvedAt: local?.solvedAt || item.solvedAt || null
+            };
+            changed = true;
+          }
+        }
+      }
+      if (Array.isArray(remote.gameRecords)) {
+        for (const rec of remote.gameRecords) {
+          if (rec?.id && !this.gameRecords.some(r => r.id === rec.id)) {
+            this.gameRecords.push(rec);
+            changed = true;
+          }
+        }
+        this.gameRecords = this.gameRecords.sort((a, b) => (b.playedAt || 0) - (a.playedAt || 0)).slice(0, 30);
+      }
+      if (remote.dailyActivity && remote.dailyActivity.date === this.todayKey()) {
+        if (!this.dailyActivity || this.dailyActivity.date !== remote.dailyActivity.date) {
+          this.dailyActivity = remote.dailyActivity;
+          changed = true;
+        } else {
+          for (const k of ['mistakesPracticed', 'drillsSolved', 'endgamesSolved', 'gamesPlayed']) {
+            if ((remote.dailyActivity[k] || 0) > (this.dailyActivity[k] || 0)) {
+              this.dailyActivity[k] = remote.dailyActivity[k];
+              changed = true;
+            }
+          }
+        }
+      }
 
       if (changed) {
         try {
           localStorage.setItem('xiangqi-mistakes-v1', JSON.stringify(this.mistakes));
           localStorage.setItem('xiangqi-courses-v1', JSON.stringify(this.courseProgress));
           localStorage.setItem('xiangqi-drills-v1', JSON.stringify(this.drillProgress));
+          localStorage.setItem('xiangqi-endgames-v1', JSON.stringify(this.endgameProgress));
+          localStorage.setItem('xiangqi-growth-v1', JSON.stringify({ gameRecords: this.gameRecords, dailyActivity: this.dailyActivity }));
         } catch {}
         this.describeBook();
         this.renderMistakeSummary();
         this.renderDrillSummary();
+        this.renderEndgameSummary();
+        this.renderGrowthBadge();
       }
-      if (this.mistakes.length || Object.keys(this.courseProgress).length || Object.keys(this.drillProgress).length) {
+      if (this.mistakes.length || Object.keys(this.courseProgress).length || Object.keys(this.drillProgress).length || Object.keys(this.endgameProgress).length || this.gameRecords.length) {
         this.scheduleServerSync();
       }
     } catch {}
@@ -2240,7 +2805,10 @@ class XiangqiTrainer extends XiangqiBoard {
         body: JSON.stringify({
           mistakes: this.mistakes,
           courseProgress: this.courseProgress,
-          drillProgress: this.drillProgress
+          drillProgress: this.drillProgress,
+          endgameProgress: this.endgameProgress,
+          gameRecords: this.gameRecords,
+          dailyActivity: this.dailyActivity
         })
       }).catch(() => {});
     }, 300);
@@ -2269,6 +2837,7 @@ class XiangqiTrainer extends XiangqiBoard {
       courseFinished: this.courseFinished,
       courseDepartureSeen: this.courseDepartureSeen,
       thinkingEnabled: this.thinkingEnabled,
+      blunderBrakeEnabled: this.blunderBrakeEnabled,
       thinkStop: this.thinkStop,
       thinkingAcknowledged: this.thinkingAcknowledged
     };
@@ -2347,6 +2916,7 @@ class XiangqiTrainer extends XiangqiBoard {
     this.courseDepartureSeen = Boolean(data.courseDepartureSeen);
     this.lessonRevealKey = null;
     this.thinkingEnabled = data.thinkingEnabled !== false;
+    this.blunderBrakeEnabled = data.blunderBrakeEnabled !== false;
     this.thinkingAcknowledged = Array.isArray(data.thinkingAcknowledged) ? data.thinkingAcknowledged.filter(k => typeof k === 'string' && k.length < 300).slice(-100) : [];
     const stop = data.thinkStop;
     this.thinkStop = this.thinkingEnabled && stop?.key === this.decisionKey() && Array.isArray(stop.reasons) && typeof stop.question === 'string' && typeof stop.answer === 'string'

@@ -231,6 +231,161 @@
     return [entry, ...entries].slice(0, 100);
   }
 
+  function shouldTriggerBlunderBrake(move, before, after) {
+    if (!move || move.source !== 'human') return { trigger: false };
+    const assessment = moveAssessment(move, before, after);
+    if (assessment.reason === 'blundered-mate') {
+      return {
+        trigger: true,
+        label: assessment.label,
+        loss: null,
+        reason: assessment.reason,
+        message: `刚才的 ${move.name} 会让对方走出杀棋！趁 AI 还没反击，先退回这一步重新防守吧。`
+      };
+    }
+    if (assessment.reason === 'missed-mate') {
+      return {
+        trigger: true,
+        label: assessment.label,
+        loss: null,
+        reason: assessment.reason,
+        message: `刚才的 ${move.name} 错失了己方必杀良机！要不要退回这一步把杀招算出来？`
+      };
+    }
+    if (assessment.loss !== null && assessment.loss >= 180) {
+      return {
+        trigger: true,
+        label: assessment.label,
+        loss: assessment.loss,
+        reason: 'large-loss',
+        message: `刚才的 ${move.name} 损失较大（约 ${(assessment.loss / 100).toFixed(2)} 分）。趁 AI 还没出手，要不要退回再想一手？`
+      };
+    }
+    return { trigger: false };
+  }
+
+  function detectWeakPhase(history, evaluations, humanSide = 'w') {
+    const counts = { opening: 0, middlegame: 0, endgame: 0 };
+    const labels = { opening: '开局阶段（前8回合）', middlegame: '中盘搏杀（9-22回合）', endgame: '残局收官（23回合后）' };
+    for (let i = 0; i < (history?.length || 0); i++) {
+      const move = history[i];
+      if (!move || (isRed(move.piece) ? 'w' : 'b') !== humanSide) continue;
+      const assessment = moveAssessment(move, evaluations?.[i], evaluations?.[i + 1]);
+      if (assessment.kind !== 'mistake' && assessment.kind !== 'inaccuracy') continue;
+      const weight = assessment.kind === 'mistake' ? 2 : 1;
+      if (i < 16) counts.opening += weight;
+      else if (i < 44) counts.middlegame += weight;
+      else counts.endgame += weight;
+    }
+    const ranked = Object.entries(counts).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+    const weakest = ranked[0]?.[0] || null;
+    return { weakest, label: weakest ? labels[weakest] : '暂未发现明显短板', counts };
+  }
+
+  function buildTrainingPlan({
+    mistakes = [],
+    drillProgress = {},
+    endgameProgress = {},
+    gameRecords = [],
+    aiStrength = 'casual',
+    dailyActivity = null,
+    totalDrills = 19,
+    totalEndgames = 10,
+    today = new Date().toISOString().slice(0, 10)
+  } = {}) {
+    const act = dailyActivity && dailyActivity.date === today
+      ? dailyActivity
+      : { date: today, mistakesPracticed: 0, drillsSolved: 0, endgamesSolved: 0, gamesPlayed: 0 };
+
+    const unmastered = mistakes.filter(m => !m.mastered).length;
+    const drillsSolvedTotal = Object.values(drillProgress).filter(v => v?.solved).length;
+    const endgamesSolvedTotal = Object.values(endgameProgress).filter(v => v?.solved).length;
+
+    const tasks = [
+      {
+        id: 'mistakes',
+        title: unmastered ? `复习 2 道待攻克错题（当前剩余 ${unmastered} 道）` : '错题本已清空，继续保持！',
+        done: unmastered === 0 || act.mistakesPracticed >= Math.min(2, unmastered),
+        progressText: unmastered === 0 ? '已完成' : `${Math.min(act.mistakesPracticed, Math.min(2, unmastered))} / ${Math.min(2, unmastered)}`,
+        action: 'mistakes'
+      },
+      {
+        id: 'special',
+        title: '完成 1 道杀法/战术题或 1 局实用残局',
+        done: (act.drillsSolved + act.endgamesSolved) >= 1,
+        progressText: `${Math.min(1, act.drillsSolved + act.endgamesSolved)} / 1`,
+        action: drillsSolvedTotal < totalDrills ? 'drill' : 'endgame'
+      },
+      {
+        id: 'sparring',
+        title: '完成 1 局梯度 AI 陪练并全盘复盘',
+        done: act.gamesPlayed >= 1,
+        progressText: `${Math.min(1, act.gamesPlayed)} / 1`,
+        action: 'sparring'
+      }
+    ];
+
+    const recent = [...gameRecords].slice(0, 10);
+    const accList = recent.map(g => g.accuracy).filter(v => Number.isFinite(v));
+    const avgAccuracy = accList.length ? Math.round(accList.reduce((a, b) => a + b, 0) / accList.length) : null;
+    const wins = recent.filter(g => g.result === 'win').length;
+    const losses = recent.filter(g => g.result === 'loss').length;
+    const draws = recent.filter(g => g.result === 'draw').length;
+
+    const phaseCounts = { opening: 0, middlegame: 0, endgame: 0 };
+    for (const g of recent) {
+      if (g.weakPhase && phaseCounts[g.weakPhase] !== undefined) phaseCounts[g.weakPhase]++;
+    }
+    const phaseLabels = { opening: '开局阶段（建议多看8大开局与变招）', middlegame: '中盘战术（建议多刷中盘得子题）', endgame: '残局收官（建议重点练实用残局）' };
+    const topPhase = Object.entries(phaseCounts).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+
+    const tiers = ['novice', 'casual', 'advanced', 'master'];
+    const tierIndex = Math.max(0, tiers.indexOf(aiStrength));
+    const atTier = recent.filter(g => g.aiStrength === aiStrength).slice(0, 3);
+    const tierAccs = atTier.map(g => g.accuracy).filter(v => Number.isFinite(v));
+    const tierAvgAcc = tierAccs.length ? tierAccs.reduce((a, b) => a + b, 0) / tierAccs.length : null;
+    const tierWins = atTier.filter(g => g.result === 'win').length;
+    const tierLosses = atTier.filter(g => g.result === 'loss').length;
+
+    let strengthAdvice = { type: 'keep', nextStrength: aiStrength, message: '保持当前陪练棋力稳步积累，每局结束后记得点“全盘复盘”。' };
+    if (tierIndex < tiers.length - 1 && (tierWins >= 2 || (atTier.length >= 2 && tierAvgAcc !== null && tierAvgAcc >= 80))) {
+      const next = tiers[tierIndex + 1];
+      strengthAdvice = {
+        type: 'upgrade',
+        nextStrength: next,
+        message: `近期在「${SPARRING_STRENGTHS[aiStrength].label.split(' · ')[0]}」表现稳健，建议升档到「${SPARRING_STRENGTHS[next].label.split(' · ')[0]}」加速涨棋！`
+      };
+    } else if (tierIndex > 0 && tierLosses >= 2 && tierAvgAcc !== null && tierAvgAcc < 55) {
+      const prev = tiers[tierIndex - 1];
+      strengthAdvice = {
+        type: 'stepdown',
+        nextStrength: prev,
+        message: `近期对局压力较大，建议先切回「${SPARRING_STRENGTHS[prev].label.split(' · ')[0]}」或开启“AI 让左马”巩固中残局信心。`
+      };
+    }
+
+    return {
+      tasks,
+      completedTasks: tasks.filter(t => t.done).length,
+      totalTasks: tasks.length,
+      summary: {
+        unmasteredMistakes: unmastered,
+        drillsSolved: drillsSolvedTotal,
+        totalDrills,
+        endgamesSolved: endgamesSolvedTotal,
+        totalEndgames,
+        recentGamesCount: recent.length,
+        avgAccuracy,
+        wins,
+        losses,
+        draws,
+        weakPhase: topPhase,
+        weakPhaseAdvice: topPhase ? phaseLabels[topPhase] : '暂无足够对局样本，完成 2 局全盘复盘后自动诊断弱点。'
+      },
+      strengthAdvice
+    };
+  }
+
   const api = {
     SPARRING_STRENGTHS,
     moveFacts,
@@ -238,6 +393,9 @@
     evaluateMistakeAttempt,
     pickSparringMove,
     summarizeGameReview,
+    shouldTriggerBlunderBrake,
+    detectWeakPhase,
+    buildTrainingPlan,
     cleanEvaluation,
     createStudyEntry,
     validateStudyEntry,

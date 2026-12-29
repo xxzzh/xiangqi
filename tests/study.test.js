@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {XiangqiRules,START_FEN}=require('../public/rules');
-const {moveFacts,moveAssessment,evaluateMistakeAttempt,pickSparringMove,summarizeGameReview,createStudyEntry,validateStudyEntry,addStudyEntry}=require('../public/study');
+const {moveFacts,moveAssessment,evaluateMistakeAttempt,pickSparringMove,summarizeGameReview,shouldTriggerBlunderBrake,detectWeakPhase,buildTrainingPlan,createStudyEntry,validateStudyEntry,addStudyEntry}=require('../public/study');
 
 test('move explanations identify a real capture and a legal recapture without claiming a free gain',()=>{
   const facts=moveFacts(START_FEN,'b2b9').join('');
@@ -59,6 +59,34 @@ test('game review summary calculates accuracy and ranks turning points',()=>{
   assert.equal(summary.analyzedCount,3);
   assert.equal(summary.stats.w.best,1);assert.equal(summary.stats.w.mistake,1);
   assert.equal(summary.turningPoints[0].ply,3);assert.equal(summary.turningPoints[0].loss,240);
+});
+test('blunder brake triggers only on severe human blunders or mate errors',()=>{
+  const g=new XiangqiRules();const human={...g.play('b0c2'),source:'human'};const ai={...g.play('h9g7'),source:'engine'};
+  assert.equal(shouldTriggerBlunderBrake(ai,{value:20,type:'cp',done:true,bestMove:'h2e2'},{value:-300,type:'cp',done:true}).trigger,false);
+  assert.equal(shouldTriggerBlunderBrake(human,{value:20,type:'cp',done:true,bestMove:'h2e2'},{value:-100,type:'cp',done:true}).trigger,false);
+  assert.equal(shouldTriggerBlunderBrake(human,{value:20,type:'cp',done:true,bestMove:'h2e2'},{value:-220,type:'cp',done:true}).trigger,true);
+  assert.equal(shouldTriggerBlunderBrake(human,{value:20,type:'cp',done:true,bestMove:'h2e2'},{value:-3,type:'mate',done:true}).reason,'blundered-mate');
+});
+test('weak phase detection and training plan generate upgrade advice cleanly',()=>{
+  const g=new XiangqiRules();const m1={...g.play('b0c2'),source:'human'};
+  const phase=detectWeakPhase([m1],[{value:20,type:'cp',done:true,bestMove:'h2e2'},{value:-240,type:'cp',done:true}],'w');
+  assert.equal(phase.weakest,'opening');
+  const plan=buildTrainingPlan({
+    mistakes:[],
+    drillProgress:{'white-face':{solved:true}},
+    endgameProgress:{'rook-vs-king':{solved:true}},
+    gameRecords:[
+      {id:'1',aiStrength:'novice',result:'win',accuracy:86,weakPhase:'middlegame'},
+      {id:'2',aiStrength:'novice',result:'win',accuracy:84,weakPhase:'middlegame'}
+    ],
+    aiStrength:'novice',
+    dailyActivity:{date:'2026-12-29',mistakesPracticed:0,drillsSolved:1,endgamesSolved:0,gamesPlayed:1},
+    today:'2026-12-29'
+  });
+  assert.equal(plan.completedTasks,3);
+  assert.equal(plan.strengthAdvice.type,'upgrade');
+  assert.equal(plan.strengthAdvice.nextStrength,'casual');
+  assert.equal(plan.summary.weakPhase,'middlegame');
 });
 test('manual bookmarks work without analysis; invalid saved histories are rejected',()=>{
   const g=new XiangqiRules();const session={rootFen:START_FEN,history:[{...g.play('h2e2'),source:'human'}],evaluations:[]};
