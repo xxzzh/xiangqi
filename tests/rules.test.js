@@ -2,7 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const {XiangqiRules,START_FEN,parseRecord,redScore,handicapFen}=require('../public/rules');
+const {XiangqiRules,START_FEN,parseRecord,redScore,validateCustomPosition,handicapFen}=require('../public/rules');
 
 test('initial position has 44 legal moves and 1920 legal two-ply sequences',()=>{
   const g=new XiangqiRules();assert.equal(g.legalMoves().length,44);
@@ -47,4 +47,14 @@ test('variant Chinese piece characters and handicap FEN presets work cleanly',()
   assert.equal(twoKnightsBlack.board[9][1],null);assert.equal(twoKnightsBlack.board[9][7],null);assert.equal(twoKnightsBlack.board[0][1],'n');
   const rookRed=new XiangqiRules(handicapFen('rook','w'));
   assert.equal(rookRed.board[0][0],null);
+});
+test('validateCustomPosition enforces strict Xiangqi board legality and parseRecord preserves comments',()=>{
+  assert.equal(validateCustomPosition(START_FEN).ok,true);
+  assert.equal(validateCustomPosition('4k4/9/3p5/9/9/9/9/9/9/3K5 w - - 0 1').ok,false); // black pawn behind starting rank
+  assert.equal(validateCustomPosition('4k4/9/9/9/4A4/9/9/9/9/3K5 w - - 0 1').ok,false); // advisor outside palace
+  assert.equal(validateCustomPosition('4k4/9/9/9/9/9/9/9/9/4K4 w - - 0 1').ok,false); // flying generals
+  assert.equal(validateCustomPosition('4k4/9/9/9/9/9/9/RRR6/9/3K5 w - - 0 1').ok,false); // 3 rooks
+  const annotated=parseRecord('1. h2e2 {中炮争中路} h9g7 (1... b9c7 {变着注释不混入}) {屏风马应招}');
+  assert.equal(annotated.notes[1],'中炮争中路');
+  assert.equal(annotated.notes[2],'屏风马应招');
 });

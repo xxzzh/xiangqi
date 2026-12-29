@@ -59,6 +59,14 @@ class XiangqiTrainer extends XiangqiBoard {
     this.endgameProgress = {};
     this.gameRecords = [];
     this.dailyActivity = null;
+    this.customPositions = [];
+    this.moveNotes = {};
+    this.timeControl = 'none';
+    this.clockMs = { w: 0, b: 0 };
+    this.clockTickTimer = null;
+    this.clockLastTick = null;
+    this.flaggedSide = null;
+    this.rightDragStart = null;
     this.sessionId = 'g-' + Date.now();
     this.bookGuideArrow = true;
     this.demoSpeed = 1000;
@@ -72,12 +80,14 @@ class XiangqiTrainer extends XiangqiBoard {
     this.loadDrillProgress();
     this.loadEndgameProgress();
     this.loadGrowthData();
+    this.loadCustomPositions();
     this.loadMistakes();
     this.restore();
     if (typeof SoundFX !== 'undefined') SoundFX.enabled = this.soundEnabled;
     this.drawBoard();
     this.populateBooks();
     this.bind();
+    this.editor = typeof XiangqiEditor === 'function' ? new XiangqiEditor(this) : null;
     this.render();
     this.connectEngine();
     this.syncStudyFromServer();
@@ -112,6 +122,7 @@ class XiangqiTrainer extends XiangqiBoard {
     this.updateStrengthHint();
     $('side').value = this.humanSide;
     $('think-time').value = String(this.ms);
+    if ($('time-control')) $('time-control').value = this.timeControl;
     $('show-hints').checked = this.hintsVisible;
     $('critical-enabled').checked = this.thinkingEnabled;
     if ($('blunder-brake')) $('blunder-brake').checked = this.blunderBrakeEnabled;
@@ -145,6 +156,39 @@ class XiangqiTrainer extends XiangqiBoard {
 
   bind() {
     this.svgEl.addEventListener('click', e => this.clickBoard(e));
+    this.svgEl.addEventListener('contextmenu', e => e.preventDefault());
+    this.svgEl.addEventListener('mousedown', e => {
+      if (e.button !== 2) return;
+      const pt = this.boardCoordsFromEvent(e);
+      if (pt) this.rightDragStart = pt;
+    });
+    this.svgEl.addEventListener('mouseup', e => {
+      if (e.button !== 2 || !this.rightDragStart) return;
+      const end = this.boardCoordsFromEvent(e);
+      const start = this.rightDragStart;
+      this.rightDragStart = null;
+      if (!end) return;
+      const color = e.shiftKey ? 'red' : e.altKey ? 'gold' : 'teal';
+      if (start.r === end.r && start.c === end.c) this.toggleUserMark?.(end.r, end.c, color);
+      else this.toggleUserArrow?.(start.r, start.c, end.r, end.c, color);
+    });
+    if ($('btn-editor')) $('btn-editor').onclick = () => this.editor?.open();
+    if ($('time-control')) {
+      $('time-control').onchange = () => {
+        this.timeControl = $('time-control').value;
+        this.persist();
+      };
+    }
+    if ($('move-note-input')) {
+      $('move-note-input').oninput = () => {
+        const i = this.coachIndex();
+        if (i < 0) return;
+        const val = $('move-note-input').value.trim().slice(0, 300);
+        if (val) this.moveNotes[i + 1] = val;
+        else delete this.moveNotes[i + 1];
+        this.persist();
+      };
+    }
     $('btn-new').onclick = () => this.startNew(false);
     if ($('btn-demo-book')) $('btn-demo-book').onclick = () => this.startBookDemo(true);
     $('btn-book').onclick = () => this.startNew(true);
@@ -371,7 +415,7 @@ class XiangqiTrainer extends XiangqiBoard {
     document.addEventListener('keydown', e => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) ||
           $('import-dialog')?.open || $('mistake-dialog')?.open || $('drill-dialog')?.open ||
-          $('endgame-dialog')?.open || $('growth-dialog')?.open) return;
+          $('endgame-dialog')?.open || $('growth-dialog')?.open || $('editor-dialog')?.open) return;
       if (e.key === 'Escape' && this.preview) { e.preventDefault(); this.exitPreview(); return; }
       if (e.key === ' ' && this.demoMode) { e.preventDefault(); this.toggleDemoPlay(); return; }
       if (this.preview) {
@@ -432,13 +476,25 @@ class XiangqiTrainer extends XiangqiBoard {
     this.history = [];
     this.cursor = 0;
     this.evaluations = [];
+    this.moveNotes = {};
     this.currentEval = null;
     this.lastData = null;
     this.paused = false;
+    this.clearUserAnnotations?.();
+    this.resetClock();
     this.parseFEN(this.rootFen);
     this.render();
     this.requestAnalysis();
     this.persist();
+  }
+
+  boardCoordsFromEvent(e) {
+    const rect = this.svgEl.getBoundingClientRect();
+    let col = Math.round(((e.clientX - rect.left) * BOARD_WIDTH / rect.width - MARGIN_X) / CELL);
+    let row = Math.round(((e.clientY - rect.top) * BOARD_HEIGHT / rect.height - MARGIN_Y) / CELL);
+    if (this.flipped) { col = 8 - col; row = 9 - row; }
+    if (row < 0 || row > 9 || col < 0 || col > 8) return null;
+    return { r: row, c: col };
   }
 
   bookMove() {
@@ -526,6 +582,7 @@ class XiangqiTrainer extends XiangqiBoard {
     }
     this.clearSelection();
     if (piece && isRed(piece) === (this.turn === 'w')) this.selectSquare(row, col);
+    else this.clearUserAnnotations?.();
   }
 
   commit(uci, source) {
@@ -534,11 +591,17 @@ class XiangqiTrainer extends XiangqiBoard {
     try {
       const move = this.play(uci);
       move.source = source;
+      this.clearUserAnnotations?.();
       this.cancelAnalysis();
       this.history.push(move);
       this.cursor++;
       this.lastData = null;
       this.currentEval = null;
+
+      if (this.timeControl !== 'none' && typeof TIME_CONTROLS !== 'undefined' && TIME_CONTROLS[this.timeControl]) {
+        const movedSide = isRed(move.piece) ? 'w' : 'b';
+        this.clockMs[movedSide] += TIME_CONTROLS[this.timeControl].incSec * 1000;
+      }
 
       const checked = this.isKingExposed(this.turn === 'w' ? 'K' : 'k');
       this.playSound(checked ? 'check' : move.captured ? 'capture' : 'move');
@@ -600,6 +663,7 @@ class XiangqiTrainer extends XiangqiBoard {
 
   review(index) {
     if (index < 0 || index > this.history.length) return;
+    this.clearUserAnnotations?.();
     this.stopDemo(Boolean(this.demoMode));
     this.stopBatchReview(false);
     this.exitPreview(false);
@@ -645,6 +709,9 @@ class XiangqiTrainer extends XiangqiBoard {
     this.setPosition(index);
     this.history = this.history.slice(0, index);
     this.evaluations = this.evaluations.slice(0, index + 1);
+    for (const k of Object.keys(this.moveNotes || {})) { if (Number(k) > index) delete this.moveNotes[k]; }
+    this.flaggedSide = null;
+    this.clearUserAnnotations?.();
     this.paused = false;
     this.render();
     this.considerCritical();
@@ -1676,6 +1743,47 @@ class XiangqiTrainer extends XiangqiBoard {
     if (!container || !plan) return;
     container.replaceChildren();
 
+    // Section 0: 6-Axis Skill Radar & Amateur Rank
+    if (typeof computeSkillProfile === 'function') {
+      const profile = computeSkillProfile({
+        gameRecords: this.gameRecords,
+        mistakes: this.mistakes,
+        drillProgress: this.drillProgress,
+        endgameProgress: this.endgameProgress,
+        courseProgress: this.courseProgress,
+        totalCourses: OPENING_COURSES.length,
+        totalDrills: typeof TACTICAL_DRILLS !== 'undefined' ? TACTICAL_DRILLS.length : 19,
+        totalEndgames: typeof PRACTICAL_ENDGAMES !== 'undefined' ? PRACTICAL_ENDGAMES.length : 10
+      });
+      const sec0 = document.createElement('section');
+      sec0.className = 'growth-section';
+      const h0 = document.createElement('h3');
+      h0.textContent = '六维能力雷达与模拟棋力评估';
+      const wrap = document.createElement('div');
+      wrap.className = 'radar-wrap';
+      wrap.appendChild(this.buildRadarSVG(profile.axes));
+
+      const rankCard = document.createElement('div');
+      rankCard.className = 'rank-card';
+      const rTitle = document.createElement('div');
+      rTitle.className = 'rank-title';
+      rTitle.textContent = profile.rank;
+      const rElo = document.createElement('div');
+      rElo.className = 'rank-elo';
+      rElo.textContent = `估算棋力分 ${profile.elo} · 综合指数 ${profile.composite}/100`;
+      const bars = document.createElement('div');
+      bars.className = 'radar-bars';
+      for (const ax of profile.axes) {
+        const sp = document.createElement('span');
+        sp.textContent = `${ax.label}：${ax.score}`;
+        bars.appendChild(sp);
+      }
+      rankCard.append(rTitle, rElo, bars);
+      wrap.appendChild(rankCard);
+      sec0.append(h0, wrap);
+      container.appendChild(sec0);
+    }
+
     // Section 1: Today's 3-step checklist
     const sec1 = document.createElement('section');
     sec1.className = 'growth-section';
@@ -1804,6 +1912,191 @@ class XiangqiTrainer extends XiangqiBoard {
     $('blunder-message').textContent = this.blunderStop.message;
   }
 
+  buildRadarSVG(axes) {
+    const svg = this.createSVG('svg', { viewBox: '0 0 220 200', class: 'radar-svg', role: 'img', 'aria-label': '六维能力雷达图' });
+    const cx = 110, cy = 100, maxR = 68;
+    const pt = (i, ratio) => {
+      const ang = -Math.PI / 2 + (i * Math.PI * 2) / axes.length;
+      return [cx + Math.cos(ang) * maxR * ratio, cy + Math.sin(ang) * maxR * ratio];
+    };
+    for (const level of [0.33, 0.66, 1]) {
+      const pts = axes.map((_, i) => pt(i, level).map(v => v.toFixed(1)).join(',')).join(' ');
+      svg.appendChild(this.createSVG('polygon', { points: pts, fill: 'none', stroke: '#d8dfd3', 'stroke-width': 1 }));
+    }
+    axes.forEach((ax, i) => {
+      const [x, y] = pt(i, 1);
+      svg.appendChild(this.createSVG('line', { x1: cx, y1: cy, x2: x.toFixed(1), y2: y.toFixed(1), stroke: '#d8dfd3', 'stroke-width': 1 }));
+      const [lx, ly] = pt(i, 1.24);
+      const text = this.createSVG('text', {
+        x: lx.toFixed(1), y: (ly + 3).toFixed(1),
+        'text-anchor': 'middle', 'font-size': '10', fill: '#4c5f56'
+      });
+      text.textContent = ax.label;
+      svg.appendChild(text);
+    });
+    const dataPts = axes.map((ax, i) => pt(i, ax.score / 100).map(v => v.toFixed(1)).join(',')).join(' ');
+    svg.appendChild(this.createSVG('polygon', { points: dataPts, fill: 'rgba(49, 95, 81, 0.24)', stroke: '#315f51', 'stroke-width': 2 }));
+    axes.forEach((ax, i) => {
+      const [x, y] = pt(i, ax.score / 100);
+      svg.appendChild(this.createSVG('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: 3, fill: '#ae4a3c' }));
+    });
+    return svg;
+  }
+
+  // ===== Chess Clock =====
+  resetClock() {
+    clearInterval(this.clockTickTimer);
+    this.clockTickTimer = null;
+    this.clockLastTick = null;
+    this.flaggedSide = null;
+    const cfg = typeof TIME_CONTROLS !== 'undefined' ? TIME_CONTROLS[this.timeControl] : null;
+    const base = cfg ? cfg.baseSec * 1000 : 0;
+    this.clockMs = { w: base, b: base };
+  }
+
+  isClockRunning() {
+    return this.timeControl !== 'none' && !this.gameOver && !this.paused && !this.thinkStop &&
+      !this.blunderStop && !this.demoMode && !this.preview && !this.activeDrillId &&
+      !this.activeEndgameId && this.mode !== 'free' && this.cursor === this.history.length &&
+      this.clockMs.w > 0 && this.clockMs.b > 0;
+  }
+
+  syncClockTimer() {
+    if (this.isClockRunning()) {
+      if (!this.clockTickTimer) {
+        this.clockLastTick = Date.now();
+        this.clockTickTimer = setInterval(() => this.tickClock(), 250);
+      }
+    } else if (this.clockTickTimer) {
+      clearInterval(this.clockTickTimer);
+      this.clockTickTimer = null;
+      this.clockLastTick = null;
+    }
+  }
+
+  tickClock() {
+    if (!this.isClockRunning()) { this.syncClockTimer(); return; }
+    const now = Date.now();
+    const delta = Math.max(0, now - (this.clockLastTick || now));
+    this.clockLastTick = now;
+    this.clockMs[this.turn] = Math.max(0, this.clockMs[this.turn] - delta);
+    if (this.clockMs[this.turn] <= 0) {
+      this.flaggedSide = this.turn;
+      this.cancelAnalysis();
+      this.syncClockTimer();
+      this.playSound('wrong');
+      this.render();
+      this.persist();
+      return;
+    }
+    this.renderClock();
+  }
+
+  formatClock(ms) {
+    const totalSec = Math.ceil(Math.max(0, ms) / 1000);
+    const min = Math.floor(totalSec / 60);
+    const sec = totalSec % 60;
+    return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+  }
+
+  renderClock() {
+    const bar = $('clock-bar');
+    if (!bar) return;
+    const show = this.timeControl !== 'none' && !this.activeDrillId && !this.activeEndgameId && !this.demoMode;
+    bar.hidden = !show;
+    if (!show) return;
+    $('clock-red-time').textContent = this.formatClock(this.clockMs.w);
+    $('clock-black-time').textContent = this.formatClock(this.clockMs.b);
+    if ($('clock-mode-tag')) $('clock-mode-tag').textContent = this.timeControl;
+    const redBox = $('clock-red'), blackBox = $('clock-black');
+    const running = this.isClockRunning();
+    redBox?.classList.toggle('active', running && this.turn === 'w');
+    blackBox?.classList.toggle('active', running && this.turn === 'b');
+    redBox?.classList.toggle('low', this.clockMs.w > 0 && this.clockMs.w <= 30000);
+    blackBox?.classList.toggle('low', this.clockMs.b > 0 && this.clockMs.b <= 30000);
+  }
+
+  // ===== Custom Positions Library =====
+  loadCustomPositions() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('xiangqi-custom-positions-v1'));
+      if (!Array.isArray(saved)) return;
+      this.customPositions = saved.filter(item => item?.id && item?.fen && validateCustomPosition(item.fen).ok).slice(0, 60);
+    } catch {}
+  }
+
+  saveCustomPositions() {
+    try { localStorage.setItem('xiangqi-custom-positions-v1', JSON.stringify(this.customPositions)); } catch {}
+    this.scheduleServerSync();
+  }
+
+  addCustomPosition({ title, fen, note = '' }) {
+    const check = validateCustomPosition(fen);
+    if (!check.ok) { this.toast(check.error); return null; }
+    const entry = {
+      id: 'pos-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+      title: String(title || '自定义局面').trim().slice(0, 80) || '自定义局面',
+      fen: check.fen,
+      note: String(note || '').trim().slice(0, 300),
+      createdAt: Date.now()
+    };
+    this.customPositions = [entry, ...this.customPositions].slice(0, 60);
+    this.saveCustomPositions();
+    this.toast(`已收藏自定义摆局「${entry.title}」。`);
+    return entry;
+  }
+
+  removeCustomPosition(id) {
+    this.customPositions = this.customPositions.filter(p => p.id !== id);
+    this.saveCustomPositions();
+  }
+
+  startCustomPosition(fen, mode = 'free', title = '') {
+    const check = validateCustomPosition(fen);
+    if (!check.ok) { this.toast(check.error); return; }
+    this.stopDemo(false);
+    this.stopBatchReview(false);
+    this.exitPreview(false);
+    this.cancelAnalysis();
+    this.clearUserAnnotations?.();
+
+    this.practiceReturn = null;
+    this.activeMistakeId = null;
+    this.mistakeFeedback = null;
+    this.activeDrillId = null;
+    this.drillStatus = null;
+    this.activeEndgameId = null;
+    this.endgameSolvedThisRun = false;
+    this.blunderStop = null;
+    this.courseId = null;
+    this.courseVariationId = null;
+    this.thinkStop = null;
+    this.referenceIndex = null;
+    this.sessionId = 'g-' + Date.now();
+
+    this.mode = mode === 'engine' ? 'engine' : 'free';
+    if ($('mode')) $('mode').value = this.mode;
+    this.humanSide = check.fen.split(' ')[1] === 'b' ? 'b' : 'w';
+    if ($('side')) $('side').value = this.humanSide;
+    this.hintsVisible = this.mode === 'free';
+    if ($('show-hints')) $('show-hints').checked = this.hintsVisible;
+
+    this.rootFen = check.fen;
+    this.history = [];
+    this.cursor = 0;
+    this.evaluations = [];
+    this.moveNotes = {};
+    this.currentEval = null;
+    this.lastData = null;
+    this.paused = false;
+    this.resetClock();
+    this.parseFEN(check.fen);
+    this.render();
+    this.requestAnalysis();
+    this.persist();
+    this.toast(`已载入摆局${title ? `「${title}」` : ''}，开始${this.mode === 'free' ? '皮卡鱼自由拆棋' : 'AI 实战陪练'}。`);
+  }
+
   // ===== Board & UI Rendering =====
   renderBoard() {
     this.clearSelection();
@@ -1861,6 +2154,7 @@ class XiangqiTrainer extends XiangqiBoard {
   }
 
   outcome() {
+    if (this.flaggedSide) return this.flaggedSide === 'w' ? '黑方获胜 · 红方超时判负' : '红方获胜 · 黑方超时判负';
     if (!this.legalMoves().length) return this.turn === 'w' ? '黑方获胜 · 红方无合法着法' : '红方获胜 · 黑方无合法着法';
     const key = positionKey(this.toFEN());
     let count = positionKey(this.rootFen) === key ? 1 : 0;
@@ -1922,6 +2216,8 @@ class XiangqiTrainer extends XiangqiBoard {
     this.renderEndgameSummary?.();
     this.renderEndgamePanel?.();
     this.renderBlunderCard?.();
+    this.renderClock?.();
+    this.syncClockTimer?.();
     this.renderGrowthBadge?.();
     this.renderCourse();
     this.renderThinking();
@@ -2068,6 +2364,9 @@ class XiangqiTrainer extends XiangqiBoard {
     $('btn-save-mistake').disabled = i < 0 || Boolean(this.activeDrillId);
     $('move-grade').hidden = i < 0 || Boolean(this.activeDrillId);
     $('move-facts').replaceChildren();
+    if ($('move-motifs')) { $('move-motifs').replaceChildren(); $('move-motifs').hidden = true; }
+    if ($('move-note-wrap')) $('move-note-wrap').hidden = i < 0 || Boolean(this.activeDrillId);
+    if ($('move-note-input') && i >= 0) $('move-note-input').value = this.moveNotes[i + 1] || '';
     $('coach-reference').hidden = true;
     $('btn-coach-reference').disabled = true;
     $('btn-coach-reference').textContent = '对照当时推荐';
@@ -2092,6 +2391,22 @@ class XiangqiTrainer extends XiangqiBoard {
     const assessment = moveAssessment(m, a, b);
     $('move-grade').textContent = assessment.label;
     $('move-grade').dataset.kind = assessment.kind;
+
+    if ($('move-motifs') && typeof detectPositionMotifs === 'function') {
+      try {
+        const motifs = detectPositionMotifs(m.fen, m.uci);
+        if (motifs.length) {
+          $('move-motifs').hidden = false;
+          for (const motif of motifs) {
+            const chip = document.createElement('span');
+            chip.className = `motif-chip ${motif.tone}`;
+            chip.textContent = motif.tag;
+            chip.title = motif.detail;
+            $('move-motifs').appendChild(chip);
+          }
+        }
+      } catch {}
+    }
 
     try {
       for (const fact of moveFacts(m.fen, m.uci)) {
@@ -2274,6 +2589,8 @@ class XiangqiTrainer extends XiangqiBoard {
       $('book-select').value = 'custom';
       $('import-dialog').close();
       this.startBookDemo(false);
+      this.moveNotes = parsed.notes ? { ...parsed.notes } : {};
+      this.renderCoach();
       this.toast(parsed.hasVariations ? '已导入主线并开始自动演示（变着未导入）。' : '棋谱已导入，开始 1 秒/步自动演示；可随时暂停或切为动手跟练。');
     } catch (error) {
       $('import-error').textContent = error.message;
@@ -2284,7 +2601,9 @@ class XiangqiTrainer extends XiangqiBoard {
     const offset = this.rootFen.split(' ')[1] === 'b' ? 1 : 0;
     const movetext = this.history.map((m, i) => {
       const round = Math.floor((i + offset) / 2) + 1;
-      return `${isRed(m.piece) ? round + '. ' : i === 0 ? round + '... ' : ''}${m.uci}`;
+      const rawNote = this.moveNotes?.[i + 1];
+      const noteText = rawNote ? ` {${rawNote.replace(/[{}]/g, '')}}` : '';
+      return `${isRed(m.piece) ? round + '. ' : i === 0 ? round + '... ' : ''}${m.uci}${noteText}`;
     }).join(' ');
     const rows = ['[Event "象棋研习室练习"]', `[FEN "${this.rootFen}"]`, '[Result "*"]', '', movetext + ' *'];
     const url = URL.createObjectURL(new Blob([rows.join('\n')], { type: 'text/plain;charset=utf-8' }));
@@ -2775,6 +3094,16 @@ class XiangqiTrainer extends XiangqiBoard {
         }
       }
 
+      if (Array.isArray(remote.customPositions)) {
+        for (const item of remote.customPositions) {
+          if (item?.id && item?.fen && !this.customPositions.some(p => p.id === item.id) && validateCustomPosition(item.fen).ok) {
+            this.customPositions.push(item);
+            changed = true;
+          }
+        }
+        this.customPositions = this.customPositions.slice(0, 60);
+      }
+
       if (changed) {
         try {
           localStorage.setItem('xiangqi-mistakes-v1', JSON.stringify(this.mistakes));
@@ -2782,6 +3111,7 @@ class XiangqiTrainer extends XiangqiBoard {
           localStorage.setItem('xiangqi-drills-v1', JSON.stringify(this.drillProgress));
           localStorage.setItem('xiangqi-endgames-v1', JSON.stringify(this.endgameProgress));
           localStorage.setItem('xiangqi-growth-v1', JSON.stringify({ gameRecords: this.gameRecords, dailyActivity: this.dailyActivity }));
+          localStorage.setItem('xiangqi-custom-positions-v1', JSON.stringify(this.customPositions));
         } catch {}
         this.describeBook();
         this.renderMistakeSummary();
@@ -2789,7 +3119,7 @@ class XiangqiTrainer extends XiangqiBoard {
         this.renderEndgameSummary();
         this.renderGrowthBadge();
       }
-      if (this.mistakes.length || Object.keys(this.courseProgress).length || Object.keys(this.drillProgress).length || Object.keys(this.endgameProgress).length || this.gameRecords.length) {
+      if (this.mistakes.length || Object.keys(this.courseProgress).length || Object.keys(this.drillProgress).length || Object.keys(this.endgameProgress).length || this.gameRecords.length || this.customPositions.length) {
         this.scheduleServerSync();
       }
     } catch {}
@@ -2808,7 +3138,8 @@ class XiangqiTrainer extends XiangqiBoard {
           drillProgress: this.drillProgress,
           endgameProgress: this.endgameProgress,
           gameRecords: this.gameRecords,
-          dailyActivity: this.dailyActivity
+          dailyActivity: this.dailyActivity,
+          customPositions: this.customPositions
         })
       }).catch(() => {});
     }, 300);
@@ -2819,6 +3150,9 @@ class XiangqiTrainer extends XiangqiBoard {
       rootFen: this.rootFen,
       moves: this.history.map(m => ({ uci: m.uci, source: m.source })),
       evaluations: this.evaluations,
+      moveNotes: this.moveNotes,
+      timeControl: this.timeControl,
+      clockMs: this.clockMs,
       mode: this.mode,
       aiStrength: this.aiStrength,
       handicap: this.handicap,
@@ -2896,6 +3230,22 @@ class XiangqiTrainer extends XiangqiBoard {
     this.board = position.board;
     this.turn = position.turn;
     this.evaluations = Array.isArray(data.evaluations) ? data.evaluations.slice(0, records.length + 1).map(cleanEvaluation) : [];
+    this.moveNotes = {};
+    if (data.moveNotes && typeof data.moveNotes === 'object') {
+      for (const [k, v] of Object.entries(data.moveNotes)) {
+        const ply = Number(k);
+        if (Number.isInteger(ply) && ply >= 1 && ply <= records.length && typeof v === 'string' && v.trim()) {
+          this.moveNotes[ply] = v.trim().slice(0, 300);
+        }
+      }
+    }
+    this.timeControl = typeof TIME_CONTROLS !== 'undefined' && TIME_CONTROLS[data.timeControl] ? data.timeControl : 'none';
+    const baseClock = typeof TIME_CONTROLS !== 'undefined' && TIME_CONTROLS[this.timeControl] ? TIME_CONTROLS[this.timeControl].baseSec * 1000 : 0;
+    this.clockMs = {
+      w: Number.isFinite(data.clockMs?.w) && data.clockMs.w >= 0 ? data.clockMs.w : baseClock,
+      b: Number.isFinite(data.clockMs?.b) && data.clockMs.b >= 0 ? data.clockMs.b : baseClock
+    };
+    this.flaggedSide = null;
     this.currentEval = this.evaluations[cursor] || null;
     this.lastData = null;
     this.mode = ['engine', 'book', 'free'].includes(data.mode) ? data.mode : 'engine';

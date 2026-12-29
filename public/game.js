@@ -14,10 +14,12 @@ const RED_FILES = ['九', '八', '七', '六', '五', '四', '三', '二', '一'
 const BLACK_FILES = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
 class XiangqiBoard extends XiangqiRules {
-  constructor() {
+  constructor(svgEl = document.getElementById('board-svg')) {
     super();
     this.flipped = false;
-    this.svgEl = document.getElementById('board-svg');
+    this.svgEl = svgEl;
+    this.userMarks = [];
+    this.userArrows = [];
     this.drawBoard();
     this.drawPieces();
   }
@@ -169,7 +171,10 @@ class XiangqiBoard extends XiangqiRules {
       ['arrowhead-red-alt', 'rgba(220, 50, 40, 0.55)'],
       ['arrowhead-green-best', 'rgba(38, 77, 70, 0.9)'],
       ['arrowhead-green-alt', 'rgba(38, 77, 70, 0.55)'],
-      ['arrowhead-preview', 'rgba(185, 145, 83, 0.92)']
+      ['arrowhead-preview', 'rgba(185, 145, 83, 0.92)'],
+      ['arrowhead-user-teal', 'rgba(49, 95, 81, 0.86)'],
+      ['arrowhead-user-red', 'rgba(192, 57, 43, 0.86)'],
+      ['arrowhead-user-gold', 'rgba(185, 145, 83, 0.9)']
     ];
     for (const [id, fill] of markers) {
       const marker = this.createSVG('marker', { id, markerWidth: 6, markerHeight: 5, refX: 5, refY: 2.5, orient: 'auto' });
@@ -181,6 +186,11 @@ class XiangqiBoard extends XiangqiRules {
     // Pieces layer
     this.piecesGroup = this.createSVG('g', { id: 'pieces' });
     svg.appendChild(this.piecesGroup);
+
+    // User right-click marks & custom study arrows layer
+    this.userMarkGroup = this.createSVG('g', { id: 'user-annotations', 'pointer-events': 'none' });
+    svg.appendChild(this.userMarkGroup);
+    this.renderUserAnnotations();
   }
 
   drawPositionMarker(parent, col, row) {
@@ -363,6 +373,66 @@ class XiangqiBoard extends XiangqiRules {
       class: variant === 'preview' ? 'preview-arrow' : isBest ? 'best-arrow' : 'temp-arrow',
       opacity: 1
     }));
+  }
+
+  toggleUserMark(r, c, color = 'teal') {
+    const idx = this.userMarks.findIndex(m => m.r === r && m.c === c);
+    if (idx >= 0) {
+      if (this.userMarks[idx].color === color) this.userMarks.splice(idx, 1);
+      else this.userMarks[idx].color = color;
+    } else {
+      this.userMarks.push({ r, c, color });
+    }
+    this.renderUserAnnotations();
+  }
+
+  toggleUserArrow(fromR, fromC, toR, toC, color = 'teal') {
+    const idx = this.userArrows.findIndex(a => a.fromR === fromR && a.fromC === fromC && a.toR === toR && a.toC === toC);
+    if (idx >= 0) {
+      if (this.userArrows[idx].color === color) this.userArrows.splice(idx, 1);
+      else this.userArrows[idx].color = color;
+    } else {
+      this.userArrows.push({ fromR, fromC, toR, toC, color });
+    }
+    this.renderUserAnnotations();
+  }
+
+  clearUserAnnotations() {
+    if (!this.userMarks.length && !this.userArrows.length) return;
+    this.userMarks = [];
+    this.userArrows = [];
+    this.renderUserAnnotations();
+  }
+
+  renderUserAnnotations() {
+    if (!this.userMarkGroup) return;
+    this.userMarkGroup.replaceChildren();
+    const palette = {
+      teal: { stroke: 'rgba(49, 95, 81, 0.86)', fill: 'rgba(49, 95, 81, 0.14)', marker: 'arrowhead-user-teal' },
+      red: { stroke: 'rgba(192, 57, 43, 0.86)', fill: 'rgba(192, 57, 43, 0.14)', marker: 'arrowhead-user-red' },
+      gold: { stroke: 'rgba(185, 145, 83, 0.9)', fill: 'rgba(185, 145, 83, 0.16)', marker: 'arrowhead-user-gold' }
+    };
+    for (const m of this.userMarks) {
+      const style = palette[m.color] || palette.teal;
+      this.userMarkGroup.appendChild(this.createSVG('circle', {
+        cx: this.viewX(m.c), cy: this.viewY(m.r), r: PIECE_R + 2,
+        fill: style.fill, stroke: style.stroke, 'stroke-width': 3
+      }));
+    }
+    for (const a of this.userArrows) {
+      const style = palette[a.color] || palette.teal;
+      const x1 = this.viewX(a.fromC), y1 = this.viewY(a.fromR);
+      const x2 = this.viewX(a.toC), y2 = this.viewY(a.toR);
+      const dx = x2 - x1, dy = y2 - y1, len = Math.sqrt(dx * dx + dy * dy);
+      if (!len) continue;
+      const shorten = PIECE_R - 4;
+      this.userMarkGroup.appendChild(this.createSVG('line', {
+        x1: x1 + (dx / len) * shorten, y1: y1 + (dy / len) * shorten,
+        x2: x2 - (dx / len) * shorten, y2: y2 - (dy / len) * shorten,
+        stroke: style.stroke, 'stroke-width': 6, 'stroke-linecap': 'round',
+        'marker-end': `url(#${style.marker})`
+      }));
+    }
   }
 
   createSVG(tag, attrs) {

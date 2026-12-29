@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {XiangqiRules,START_FEN}=require('../public/rules');
-const {moveFacts,moveAssessment,evaluateMistakeAttempt,pickSparringMove,summarizeGameReview,shouldTriggerBlunderBrake,detectWeakPhase,buildTrainingPlan,createStudyEntry,validateStudyEntry,addStudyEntry}=require('../public/study');
+const {moveFacts,moveAssessment,evaluateMistakeAttempt,pickSparringMove,summarizeGameReview,shouldTriggerBlunderBrake,detectWeakPhase,detectPositionMotifs,buildTrainingPlan,computeSkillProfile,createStudyEntry,validateStudyEntry,addStudyEntry}=require('../public/study');
 
 test('move explanations identify a real capture and a legal recapture without claiming a free gain',()=>{
   const facts=moveFacts(START_FEN,'b2b9').join('');
@@ -87,6 +87,25 @@ test('weak phase detection and training plan generate upgrade advice cleanly',()
   assert.equal(plan.strengthAdvice.type,'upgrade');
   assert.equal(plan.strengthAdvice.nextStrength,'casual');
   assert.equal(plan.summary.weakPhase,'middlegame');
+});
+test('position motif detector identifies key Xiangqi tactical concepts accurately',()=>{
+  const hollow=detectPositionMotifs('4k4/9/9/9/9/9/9/1C7/9/3K5 w - - 0 1','b2e2');
+  assert(hollow.some(m=>m.tag==='空头炮势'));
+  const fork=detectPositionMotifs('3aka3/9/8r/7N1/9/9/9/9/R8/3K5 w - - 0 1','h6g8');
+  assert(fork.some(m=>m.tag==='将军抽子') && fork.some(m=>m.tag==='卧槽马'));
+  const river=detectPositionMotifs('3k5/9/9/9/9/9/9/1R7/9/4K4 w - - 0 1','b2b6');
+  assert(river.some(m=>m.tag==='过河车压制'));
+});
+test('skill profile computes 6 axes and increases Elo as mastery grows',()=>{
+  const rookie=computeSkillProfile({});
+  const stronger=computeSkillProfile({
+    courseProgress:{cannon:{completions:1},pawn:{completions:1},elephant:{completions:1},'same-cannon':{completions:1}},
+    drillProgress:Object.fromEntries(Array.from({length:12},(_,i)=>[`d${i}`,{solved:true}])),
+    endgameProgress:Object.fromEntries(Array.from({length:6},(_,i)=>[`e${i}`,{solved:true}])),
+    gameRecords:[{result:'win',accuracy:86,aiStrength:'advanced'},{result:'win',accuracy:82,aiStrength:'advanced'}]
+  });
+  assert.equal(rookie.axes.length,6);
+  assert(stronger.elo>rookie.elo+200);
 });
 test('manual bookmarks work without analysis; invalid saved histories are rejected',()=>{
   const g=new XiangqiRules();const session={rootFen:START_FEN,history:[{...g.play('h2e2'),source:'human'}],evaluations:[]};

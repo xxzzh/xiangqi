@@ -439,6 +439,118 @@ select {
 .record-badge.loss { background: #f3dcd5; color: #8f3529; }
 .record-badge.draw { background: #e8ebe4; color: #5b6658; }
 
+.clock-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.clock-box {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 12px;
+}
+.clock-box b { font-size: 17px; font-variant-numeric: tabular-nums; font-weight: 600; }
+.clock-box.red b { color: var(--red); }
+.clock-box.active { border-color: var(--teal); background: #ebf3ef; box-shadow: 0 0 0 2px #315f511c; }
+.clock-box.low { border-color: #d64538; background: #fcebe8; }
+.clock-box.low b { color: #c0392b; }
+
+.board-tip { text-align: center; margin: -6px 0 8px; }
+
+.move-motifs { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 10px; }
+.motif-chip {
+  font-size: 10px;
+  padding: 3px 8px;
+  border-radius: 12px;
+  background: #e4ede6;
+  color: #265445;
+  border: 1px solid #c6dacb;
+}
+.motif-chip.warn { background: #f7e3de; color: #9c382b; border-color: #e4bfb6; }
+.motif-chip.info { background: #eef0e8; color: #526155; border-color: #d7dcd0; }
+
+.move-note-wrap { margin-top: 10px; }
+.move-note-wrap .micro { margin: 0 0 4px; }
+.move-note-wrap textarea {
+  margin-top: 0;
+  padding: 8px 10px;
+  font-size: 11px;
+  line-height: 1.6;
+  background: #fffdf8;
+}
+
+.radar-wrap {
+  display: grid;
+  grid-template-columns: 190px 1fr;
+  gap: 14px;
+  align-items: center;
+}
+.radar-svg { width: 100%; height: auto; display: block; }
+.rank-card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.rank-title { font-size: 20px; font-weight: 700; color: var(--teal); font-family: "Noto Serif SC", serif; }
+.rank-elo { font-size: 12px; color: var(--muted); margin: 4px 0 8px; }
+.radar-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-size: 11px; color: #4c5d54; }
+
+.editor-dialog { max-width: 820px; }
+.editor-layout { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 18px; align-items: start; }
+.editor-board-wrap svg { width: 100%; height: auto; display: block; border-radius: 10px; border: 1px solid #dac7a1; }
+.editor-controls { display: flex; flex-direction: column; gap: 10px; }
+.editor-palette { display: flex; flex-direction: column; gap: 6px; }
+.palette-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.piece-chip {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid #c9c4b4;
+  background: #faf6eb;
+  font-family: "Noto Serif SC", serif;
+  font-size: 17px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.piece-chip.red { color: #c0392b; border-color: #c78b82; }
+.piece-chip.black { color: #253b3a; border-color: #7d918b; }
+.piece-chip.erase { border-radius: 8px; font-size: 15px; }
+.piece-chip.active { outline: 3px solid var(--gold); border-color: var(--gold); background: #fff4d8; }
+.editor-presets { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.editor-fen-row { display: flex; gap: 6px; }
+.editor-fen-row input, .editor-save-fields input {
+  flex: 1;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 9px;
+  font-size: 11px;
+  background: #faf9f4;
+  color: var(--ink);
+}
+.editor-save-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.editor-status { margin: 0; font-size: 11px; line-height: 1.5; }
+.editor-status.ok { color: #2b6136; }
+.editor-status.error { color: var(--red); }
+.editor-launch-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.editor-saved-wrap { border-top: 1px solid var(--line); padding-top: 8px; }
+.editor-saved-wrap h3 { font-size: 12px; margin: 0 0 6px; }
+.compact-list { max-height: 170px; }
+
+@media (max-width: 720px) {
+  .editor-layout, .radar-wrap { grid-template-columns: 1fr; }
+}
+
 .thinking-card {
   background: #f9f0dc;
   border: 1px solid #d7b97a;

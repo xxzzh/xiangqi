@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const { createHash } = require('node:crypto');
 const version = require('./package.json').version;
 const instanceId = createHash('sha256').update(fs.realpathSync(__dirname).replace(/[\\/]+$/, '').toLowerCase()).digest('hex').slice(0, 16);
-const { XiangqiRules, START_FEN } = require('./public/rules');
+const { XiangqiRules, START_FEN, validateCustomPosition } = require('./public/rules');
 const { validateStudyEntry } = require('./public/study');
 const { OPENING_COURSES } = require('./public/lessons');
 const { TACTICAL_DRILLS } = require('./public/drills');
@@ -171,15 +171,31 @@ function sanitizeStudyData(payload) {
       gamesPlayed: clamp(payload.dailyActivity.gamesPlayed)
     };
   }
-  return { mistakes, courseProgress, drillProgress, endgameProgress, gameRecords, dailyActivity, updatedAt: Date.now() };
+  const customPositions = [];
+  if (Array.isArray(payload.customPositions)) {
+    for (const item of payload.customPositions.slice(0, 60)) {
+      if (!item || typeof item.id !== 'string' || item.id.length > 120) continue;
+      if (customPositions.some(p => p.id === item.id)) continue;
+      const check = validateCustomPosition(item.fen);
+      if (!check.ok) continue;
+      customPositions.push({
+        id: item.id,
+        title: String(item.title || '自定义局面').trim().slice(0, 80) || '自定义局面',
+        fen: check.fen,
+        note: String(item.note || '').trim().slice(0, 300),
+        createdAt: Number.isFinite(item.createdAt) ? item.createdAt : Date.now()
+      });
+    }
+  }
+  return { mistakes, courseProgress, drillProgress, endgameProgress, gameRecords, dailyActivity, customPositions, updatedAt: Date.now() };
 }
 function readStudyData(filePath = STUDY_DATA_PATH) {
   try {
-    if (!fs.existsSync(filePath)) return { mistakes: [], courseProgress: {}, drillProgress: {}, endgameProgress: {}, gameRecords: [], dailyActivity: null, updatedAt: null };
+    if (!fs.existsSync(filePath)) return { mistakes: [], courseProgress: {}, drillProgress: {}, endgameProgress: {}, gameRecords: [], dailyActivity: null, customPositions: [], updatedAt: null };
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
     return sanitizeStudyData(raw);
   } catch {
-    return { mistakes: [], courseProgress: {}, drillProgress: {}, endgameProgress: {}, gameRecords: [], dailyActivity: null, updatedAt: null };
+    return { mistakes: [], courseProgress: {}, drillProgress: {}, endgameProgress: {}, gameRecords: [], dailyActivity: null, customPositions: [], updatedAt: null };
   }
 }
 function writeStudyData(payload, filePath = STUDY_DATA_PATH) {

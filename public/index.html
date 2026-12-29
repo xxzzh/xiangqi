@@ -18,9 +18,10 @@
       </div>
     </div>
     <div class="header-meta">
-      <button id="btn-growth" class="pill-button growth-pill" type="button" title="查看今日涨棋计划与实力成长曲线">📈 今日计划 <b id="growth-badge">0/3</b></button>
+      <button id="btn-editor" class="pill-button" type="button" title="自由摆棋、导入残局拆棋或存为自定义习题">🧩 自由摆棋</button>
+      <button id="btn-growth" class="pill-button growth-pill" type="button" title="查看今日涨棋计划、六维雷达与段位评估">📈 今日计划 <b id="growth-badge">0/3</b></button>
       <button id="btn-sound" class="pill-button" type="button" aria-pressed="true" title="开关走棋音效">🔊 音效开</button>
-      <span class="local-badge">v1.3.0 · 本地训练</span>
+      <span class="local-badge">v1.4.0 · 本地训练</span>
       <span id="engine-status" role="status">正在连接皮卡鱼…</span>
     </div>
   </header>
@@ -65,6 +66,14 @@
           <option value="500">快速 · 0.5 秒</option>
           <option value="1500" selected>标准 · 1.5 秒</option>
           <option value="3000">深入 · 3 秒</option>
+        </select>
+
+        <label for="time-control">对局棋钟（新局生效）</label>
+        <select id="time-control">
+          <option value="none" selected>不限时 · 慢棋精思</option>
+          <option value="600+5">慢棋 · 10分钟 + 5秒</option>
+          <option value="300+3">快棋 · 5分钟 + 3秒</option>
+          <option value="180+2">超快 · 3分钟 + 2秒</option>
         </select>
 
         <label class="switch-label critical-setting">
@@ -147,6 +156,12 @@
         </div>
       </div>
 
+      <div id="clock-bar" class="clock-bar" hidden>
+        <div id="clock-red" class="clock-box red"><span>红方</span><b id="clock-red-time">10:00</b></div>
+        <span id="clock-mode-tag" class="micro">10+5</span>
+        <div id="clock-black" class="clock-box black"><span>黑方</span><b id="clock-black-time">10:00</b></div>
+      </div>
+
       <div class="board-heading">
         <div>
           <span class="eyebrow" id="session-label">引擎陪练</span>
@@ -180,6 +195,7 @@
         <button id="btn-flip" class="button">⇅ 翻转棋盘</button>
         <button id="btn-pause" class="button">暂停陪练</button>
       </div>
+      <p class="board-tip micro">拆棋标注：右键点击标圈、右键拖拽画箭头（Shift 红 / Alt 金），左键点击空白可清除标注。</p>
 
       <div id="book-status" class="book-status" role="status">引擎会自动应招，局势评分始终显示。</div>
 
@@ -290,9 +306,14 @@
           <span id="move-grade" class="move-grade" hidden></span>
         </div>
         <p id="mistake-verdict" class="mistake-verdict" hidden></p>
+        <div id="move-motifs" class="move-motifs" hidden></div>
         <p id="coach-text" aria-live="polite">先独立选择一手。落子后，这里会对比走棋前后的局势变化。</p>
         <ul id="move-facts" class="move-facts"></ul>
         <div id="coach-reference" class="coach-reference" hidden></div>
+        <div id="move-note-wrap" class="move-note-wrap" hidden>
+          <label for="move-note-input" class="micro">本步复盘笔记（导出 PGN 自动保留）</label>
+          <textarea id="move-note-input" rows="2" placeholder="记下你对这一手的思考、陷阱或计划…"></textarea>
+        </div>
         <div class="coach-actions">
           <button id="btn-coach-reference" class="text-button" disabled>对照当时推荐</button>
           <button id="btn-preview-reference" class="text-button" hidden>在棋盘推演 ↗</button>
@@ -417,6 +438,69 @@
   <div id="growth-content" class="growth-content"></div>
 </dialog>
 
+<dialog id="editor-dialog" class="editor-dialog">
+  <form method="dialog" class="dialog-header">
+    <h2>🧩 自由摆棋与自定义习题库</h2>
+    <button class="icon-button" aria-label="关闭摆棋编辑器">×</button>
+  </form>
+  <div class="editor-layout">
+    <div class="editor-board-wrap">
+      <svg id="editor-svg" viewBox="0 0 512 604" xmlns="http://www.w3.org/2000/svg" aria-label="自由摆棋棋盘"></svg>
+      <p class="micro">左键点击格点放置/移除所选棋子，右键点击直接擦除。</p>
+    </div>
+    <div class="editor-controls">
+      <div id="editor-palette" class="editor-palette">
+        <div class="palette-row">
+          <button type="button" class="piece-chip red" data-piece="K">帥</button>
+          <button type="button" class="piece-chip red" data-piece="A">仕</button>
+          <button type="button" class="piece-chip red" data-piece="B">相</button>
+          <button type="button" class="piece-chip red" data-piece="N">馬</button>
+          <button type="button" class="piece-chip red active" data-piece="R">車</button>
+          <button type="button" class="piece-chip red" data-piece="C">炮</button>
+          <button type="button" class="piece-chip red" data-piece="P">兵</button>
+        </div>
+        <div class="palette-row">
+          <button type="button" class="piece-chip black" data-piece="k">將</button>
+          <button type="button" class="piece-chip black" data-piece="a">士</button>
+          <button type="button" class="piece-chip black" data-piece="b">象</button>
+          <button type="button" class="piece-chip black" data-piece="n">馬</button>
+          <button type="button" class="piece-chip black" data-piece="r">車</button>
+          <button type="button" class="piece-chip black" data-piece="c">炮</button>
+          <button type="button" class="piece-chip black" data-piece="p">卒</button>
+          <button type="button" class="piece-chip erase" data-piece="erase">🧹</button>
+        </div>
+      </div>
+      <div class="editor-presets">
+        <button id="btn-editor-start" class="button small-btn" type="button">标准开局</button>
+        <button id="btn-editor-kings" class="button small-btn" type="button">仅留将帅</button>
+        <button id="btn-editor-clear" class="button small-btn" type="button">清空棋盘</button>
+        <select id="editor-turn" class="speed-select" aria-label="先走方">
+          <option value="w" selected>红方先行</option>
+          <option value="b">黑方先行</option>
+        </select>
+      </div>
+      <div class="editor-fen-row">
+        <input id="editor-fen" type="text" aria-label="FEN 字符串" placeholder="粘贴或编辑 FEN…">
+        <button id="btn-editor-copy-fen" class="button small-btn" type="button">复制 FEN</button>
+      </div>
+      <p id="editor-status" class="editor-status ok">✅ 局面合法</p>
+      <div class="editor-save-fields">
+        <input id="editor-title" type="text" maxlength="80" placeholder="给这个摆局起个名字（如：单马巧胜双士）">
+        <input id="editor-note" type="text" maxlength="200" placeholder="备注要点（可选）">
+      </div>
+      <div class="editor-launch-actions">
+        <button id="btn-editor-analyze" class="button primary" type="button">🔍 皮卡鱼拆棋</button>
+        <button id="btn-editor-spar" class="button" type="button">⚔ 和 AI 实战</button>
+        <button id="btn-editor-save" class="button" type="button">💾 存为自定义习题</button>
+      </div>
+      <div class="editor-saved-wrap">
+        <h3>我的自定义摆局库</h3>
+        <div id="custom-positions-list" class="mistake-list compact-list"></div>
+      </div>
+    </div>
+  </div>
+</dialog>
+
 <script src="rules.js"></script>
 <script src="study.js"></script>
 <script src="lessons.js"></script>
@@ -425,6 +509,7 @@
 <script src="critical.js"></script>
 <script src="audio.js"></script>
 <script src="game.js"></script>
+<script src="editor.js"></script>
 <script src="trainer.js"></script>
 </body>
 </html>

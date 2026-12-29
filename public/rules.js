@@ -471,14 +471,40 @@ function parseRecord(text) {
     if(p.toUpperCase()==='K' && (c<3||c>5||(isRed(p)?r<7:r>2))) throw new Error('将帅必须位于各自九宫内');
   }
   if(game.isKingExposed(game.turn==='w'?'k':'K')) throw new Error('初始局面非法：非轮走方正被将军或将帅照面');
-  let body=text.replace(/\[[^\]\r\n]*\]/g,' ').replace(/\{[^}]*\}/g,' ').replace(/;[^\r\n]*/g,' ');
-  // PGN mainline only; skip nested variations without accidentally replaying them.
-  let level=0, clean='', hasVariations=false;
-  for(const ch of body) { if(ch==='('){level++;hasVariations=true;} else if(ch===')'){if(--level<0)throw new Error('棋谱变着括号不匹配');} else if(!level)clean+=ch; }
+  const body=text.replace(/\[[^\]\r\n]*\]/g,' ').replace(/;[^\r\n]*/g,' ');
+  // PGN mainline only; skip nested variations and capture {comments} per ply.
+  let level=0, inComment=false, commentBuf='', clean='', hasVariations=false;
+  const commentStore=[];
+  for(const ch of body) {
+    if(inComment) {
+      if(ch==='}') {
+        inComment=false;
+        if(!level) {
+          const idx=commentStore.length;
+          commentStore.push(commentBuf.trim().slice(0,300));
+          clean+=` __CMT_${idx}__ `;
+        }
+        commentBuf='';
+      } else {
+        commentBuf+=ch;
+      }
+      continue;
+    }
+    if(ch==='{') { inComment=true; commentBuf=''; continue; }
+    if(ch==='('){level++;hasVariations=true;}
+    else if(ch===')'){if(--level<0)throw new Error('棋谱变着括号不匹配');}
+    else if(!level)clean+=ch;
+  }
   if(level) throw new Error('棋谱变着括号不匹配');
   const tokens=clean.replace(/\d+\.(?:\.\.)?/g,' ').replace(/\$\d+/g,' ').replace(/[!?！？,，]/g,' ').trim().split(/\s+/).filter(Boolean);
-  const moves=[];
+  const moves=[], notes={};
   for(const token of tokens) {
+    const cmtMatch=token.match(/^__CMT_(\d+)__$/);
+    if(cmtMatch) {
+      const note=commentStore[Number(cmtMatch[1])];
+      if(note && moves.length>0) notes[moves.length]=notes[moves.length]?`${notes[moves.length]} ${note}`:note;
+      continue;
+    }
     if(['*','1-0','0-1','1/2-1/2'].includes(token)) continue;
     if(moves.length>=600) throw new Error('单条棋谱最多支持 600 手');
     let uci=token.toLowerCase();
@@ -490,9 +516,71 @@ function parseRecord(text) {
     game.play(uci); moves.push(uci);
   }
   if(!moves.length) throw new Error('棋谱中没有着法');
-  return {title:titleMatch?.[1]||'导入的棋谱',fen,moves,hasVariations};
+  return {title:titleMatch?.[1]||'导入的棋谱',fen,moves,notes,hasVariations};
 }
 function redScore(line,turn) { return line.score*(turn==='w'?1:-1); }
+const LEGAL_RED_ADVISORS = new Set(['7,3','7,5','8,4','9,3','9,5']);
+const LEGAL_BLACK_ADVISORS = new Set(['0,3','0,5','1,4','2,3','2,5']);
+const LEGAL_RED_BISHOPS = new Set(['5,2','5,6','7,0','7,4','7,8','9,2','9,6']);
+const LEGAL_BLACK_BISHOPS = new Set(['0,2','0,6','2,0','2,4','2,8','4,2','4,6']);
+const PIECE_LIMITS = { K:1, k:1, A:2, a:2, B:2, b:2, R:2, r:2, N:2, n:2, C:2, c:2, P:5, p:5 };
+
+function boardToFEN(board, turn = 'w') {
+  let fen = '';
+  for (let r = 0; r < ROWS; r++) {
+    let empty = 0;
+    for (let c = 0; c < COLS; c++) {
+      const p = board[r]?.[c];
+      if (p) { if (empty > 0) { fen += empty; empty = 0; } fen += p; }
+      else empty++;
+    }
+    if (empty > 0) fen += empty;
+    if (r < ROWS - 1) fen += '/';
+  }
+  return `${fen} ${turn === 'b' ? 'b' : 'w'} - - 0 1`;
+}
+
+function validateCustomPosition(boardOrFen, turn = 'w') {
+  let fen;
+  if (typeof boardOrFen === 'string') {
+    fen = boardOrFen.trim();
+  } else if (Array.isArray(boardOrFen) && boardOrFen.length === 10) {
+    fen = boardToFEN(boardOrFen, turn);
+  } else {
+    return { ok: false, error: '棋盘数据格式不正确' };
+  }
+  let game;
+  try {
+    game = new XiangqiRules(fen);
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+  const counts = {};
+  for (let r = 0; r < 10; r++) {
+    for (let c = 0; c < 9; c++) {
+      const p = game.board[r][c];
+      if (!p) continue;
+      counts[p] = (counts[p] || 0) + 1;
+      if (counts[p] > (PIECE_LIMITS[p] || 0)) {
+        return { ok: false, error: `${isRed(p) ? '红' : '黑'}方「${PIECE_CHARS[p]}」数量超过上限（最多 ${PIECE_LIMITS[p]} 枚）` };
+      }
+      const key = `${r},${c}`;
+      if (p === 'K' && (r < 7 || c < 3 || c > 5)) return { ok: false, error: '红帅必须位于下方九宫内' };
+      if (p === 'k' && (r > 2 || c < 3 || c > 5)) return { ok: false, error: '黑将必须位于上方九宫内' };
+      if (p === 'A' && !LEGAL_RED_ADVISORS.has(key)) return { ok: false, error: '红仕只能放在下方九宫斜格位置' };
+      if (p === 'a' && !LEGAL_BLACK_ADVISORS.has(key)) return { ok: false, error: '黑士只能放在上方九宫斜格位置' };
+      if (p === 'B' && !LEGAL_RED_BISHOPS.has(key)) return { ok: false, error: '红相只能放在本方合法田字位' };
+      if (p === 'b' && !LEGAL_BLACK_BISHOPS.has(key)) return { ok: false, error: '黑象只能放在本方合法田字位' };
+      if (p === 'P' && (r > 6 || (r >= 5 && c % 2 !== 0))) return { ok: false, error: '红兵未过河时不能退回后方或偏离兵位' };
+      if (p === 'p' && (r < 3 || (r <= 4 && c % 2 !== 0))) return { ok: false, error: '黑卒未过河时不能退回后方或偏离卒位' };
+    }
+  }
+  if (game.isKingExposed(game.turn === 'w' ? 'k' : 'K')) {
+    return { ok: false, error: '局面非法：非轮走方正处于被将军状态，或将帅直接照面' };
+  }
+  const warning = game.legalMoves().length === 0 ? '注意：当前轮走方已无合法着法（终局局面）。' : null;
+  return { ok: true, fen: game.toFEN(), warning };
+}
 const HANDICAP_PRESETS = {
   none: { id: 'none', label: '标准对弈 · 无让子', description: '完整子力对弈。' },
   knight: { id: 'knight', label: 'AI 让左马 · 攻防练手', description: 'AI 少一匹马，适合练习出子与进攻配合。' },
@@ -508,7 +596,7 @@ function handicapFen(preset, humanSide = 'w') {
   else if (preset === 'rook') game.board[aiRow][0] = null;
   return game.toFEN();
 }
-const api={XiangqiRules,START_FEN,PIECE_CHARS,isRed,coordinates,toUCI,positionKey,parseRecord,redScore,HANDICAP_PRESETS,handicapFen};
+const api={XiangqiRules,START_FEN,PIECE_CHARS,isRed,coordinates,toUCI,positionKey,parseRecord,redScore,boardToFEN,validateCustomPosition,HANDICAP_PRESETS,handicapFen};
 if(typeof module!=="undefined" && module.exports) module.exports=api;
 else Object.assign(root,api);
 })(globalThis);

@@ -1,6 +1,6 @@
 {
   "name": "xiangqi",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Chinese Chess Study Room with Pikafish AI Sparring, Opening Variations, Tactical Drills & Practical Endgames",
   "main": "server.js",
   "scripts": {

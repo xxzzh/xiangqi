@@ -386,8 +386,184 @@
     };
   }
 
+  const TIME_CONTROLS = {
+    none: { id: 'none', label: '不限时 · 慢棋精思', baseSec: 0, incSec: 0 },
+    '600+5': { id: '600+5', label: '慢棋 · 10分钟 + 5秒', baseSec: 600, incSec: 5 },
+    '300+3': { id: '300+3', label: '快棋 · 5分钟 + 3秒', baseSec: 300, incSec: 3 },
+    '180+2': { id: '180+2', label: '超快 · 3分钟 + 2秒', baseSec: 180, incSec: 2 }
+  };
+
+  function detectPositionMotifs(fen, uci) {
+    const game = new XiangqiRules(fen);
+    const moverSide = game.turn;
+    const move = game.play(uci);
+    const moverRed = moverSide === 'w';
+    const [toR, toC] = move.to;
+    const movedType = move.piece.toUpperCase();
+    const motifs = [];
+    const add = (tag, detail, tone = 'info') => {
+      if (!motifs.some(m => m.tag === tag)) motifs.push({ tag, detail, tone });
+    };
+
+    const oppKingChar = moverRed ? 'k' : 'K';
+    let oppKing = null;
+    for (let r = 0; r < 10; r++) {
+      for (let c = 0; c < 9; c++) {
+        if (game.board[r][c] === oppKingChar) oppKing = [r, c];
+      }
+    }
+
+    const givingCheck = game.isKingExposed(oppKingChar);
+
+    // Inspect squares attacked by the moved piece from its new square.
+    const nextMovesFromTo = game.getValidMoves(toR, toC);
+    const attackedMajorEnemy = [];
+    for (const [nr, nc] of nextMovesFromTo) {
+      const target = game.board[nr][nc];
+      if (target && isRed(target) !== moverRed && 'RNC'.includes(target.toUpperCase())) {
+        // Check if target is defended by any enemy piece.
+        const probe = new XiangqiRules(game.toFEN());
+        probe.board[nr][nc] = moverRed ? 'P' : 'p'; // pretend mover stands there to see if opponent can recapture
+        const defended = probe.isUnderAttack(nr, nc, probe.board[nr][nc]);
+        attackedMajorEnemy.push({ piece: target, r: nr, c: nc, defended });
+      }
+    }
+
+    if (givingCheck && attackedMajorEnemy.some(t => !t.defended)) {
+      add('将军抽子', '将军的同时瞄准对方无根大子，具备抽吃威力。', 'good');
+    } else if (attackedMajorEnemy.length >= 2) {
+      add('一子双攻', '一步棋同时威胁对方两枚大子（捉双）。', 'good');
+    } else if (attackedMajorEnemy.some(t => !t.defended)) {
+      const t = attackedMajorEnemy.find(x => !x.defended);
+      add('捉无根大子', `直接威胁对方无根保护的${rules.PIECE_CHARS[t.piece]}。`, 'good');
+    }
+
+    // Hollow cannon (空头炮): mover's cannon on same file/rank as oppKing with 0 pieces in between.
+    if (oppKing && movedType === 'C') {
+      if (toC === oppKing[1]) {
+        const minR = Math.min(toR, oppKing[0]), maxR = Math.max(toR, oppKing[0]);
+        let between = 0;
+        for (let r = minR + 1; r < maxR; r++) if (game.board[r][toC]) between++;
+        if (between === 0) add('空头炮势', '炮直对敌将且中间无子，极具中路绝杀威慑。', 'good');
+      }
+    }
+
+    // Classic horse tactical squares (卧槽马 / 挂角马 / 钓鱼马).
+    if (movedType === 'N') {
+      const crouchRow = moverRed ? 1 : 8;
+      const hookRow = moverRed ? 2 : 7;
+      if (toR === crouchRow && (toC === 2 || toC === 6)) add('卧槽马', '红/黑马占据卧槽要害，兼具将军与抽子威胁。', 'good');
+      else if (toR === hookRow && (toC === 3 || toC === 5)) add('挂角马', '马占九宫角位，封锁将门并配合车炮攻杀。', 'good');
+      else if (toR === hookRow && (toC === 2 || toC === 6)) add('钓鱼马', '占据钓鱼马要点，严密封锁对方将帅出路。', 'good');
+    }
+
+    // Rook river control / cross-river pressure.
+    if (movedType === 'R') {
+      if (moverRed ? toR === 3 : toR === 6) add('过河车压制', '车深入对方兵卒林线，直接压迫马路与中腹。', 'info');
+      else if (moverRed ? toR === 5 : toR === 4) add('巡河车控局', '车占河口要道，攻守兼备且便于横向调动。', 'info');
+    }
+
+    // Pin detection: check if an enemy piece between moved R/C and oppKing is now pinned.
+    if (oppKing && (movedType === 'R' || movedType === 'C') && (toR === oppKing[0] || toC === oppKing[1])) {
+      const betweenCoords = [];
+      if (toR === oppKing[0]) {
+        const minC = Math.min(toC, oppKing[1]), maxC = Math.max(toC, oppKing[1]);
+        for (let c = minC + 1; c < maxC; c++) if (game.board[toR][c]) betweenCoords.push([toR, c]);
+      } else {
+        const minR = Math.min(toR, oppKing[0]), maxR = Math.max(toR, oppKing[0]);
+        for (let r = minR + 1; r < maxR; r++) if (game.board[r][toC]) betweenCoords.push([r, toC]);
+      }
+      if (movedType === 'R' && betweenCoords.length === 1) {
+        const [br, bc] = betweenCoords[0];
+        const bp = game.board[br][bc];
+        if (bp && isRed(bp) !== moverRed) add('直线牵制', `车将对方${rules.PIECE_CHARS[bp]}钉死在将帅线路上，使其无法轻动。`, 'good');
+      } else if (movedType === 'C' && betweenCoords.length === 2) {
+        const enemyBetween = betweenCoords.map(([br, bc]) => game.board[br][bc]).filter(p => p && isRed(p) !== moverRed);
+        if (enemyBetween.length) add('炮线牵制', '隔子形成炮线牵制，对方中间子力移动会暴露将门。', 'good');
+      }
+    }
+
+    // Capture trade vs hanging own piece.
+    const opponentCapturers = game.legalMoves().filter(m => {
+      const [, , r, c] = coordinates(m);
+      return r === toR && c === toC;
+    });
+    if (move.captured && 'RNC'.includes(move.captured.toUpperCase()) && opponentCapturers.length) {
+      add('兑子交换', `与对方围绕${rules.PIECE_CHARS[move.captured]}展开交换，注意后续子力结构。`, 'info');
+    } else if (!move.captured && 'RNC'.includes(movedType) && opponentCapturers.length) {
+      // Check if moved piece is undefended
+      const checkDef = new XiangqiRules(game.toFEN());
+      checkDef.board[toR][toC] = moverRed ? 'p' : 'P';
+      const myDefended = checkDef.isUnderAttack(toR, toC, checkDef.board[toR][toC]);
+      if (!myDefended) add('无根涉险', `刚走的${rules.PIECE_CHARS[move.piece]}缺乏保护且在对方射程内，警惕白丢大子！`, 'warn');
+    }
+
+    return motifs.slice(0, 4);
+  }
+
+  function computeSkillProfile({
+    gameRecords = [],
+    mistakes = [],
+    drillProgress = {},
+    endgameProgress = {},
+    courseProgress = {},
+    totalCourses = 8,
+    totalDrills = 19,
+    totalEndgames = 10
+  } = {}) {
+    const clamp = v => Math.max(10, Math.min(100, Math.round(v)));
+    const recent = [...gameRecords].slice(0, 15);
+    const accList = recent.map(g => g.accuracy).filter(v => Number.isFinite(v));
+    const avgAcc = accList.length ? accList.reduce((a, b) => a + b, 0) / accList.length : 60;
+
+    const coursesDone = Object.values(courseProgress).filter(v => (v?.completions || 0) > 0).length;
+    const drillsDone = Object.values(drillProgress).filter(v => v?.solved).length;
+    const endgamesDone = Object.values(endgameProgress).filter(v => v?.solved).length;
+    const masteredMistakes = mistakes.filter(m => m.mastered).length;
+    const mistakeMasteryRate = mistakes.length ? masteredMistakes / mistakes.length : 0.7;
+
+    const phasePenalties = { opening: 0, middlegame: 0, endgame: 0 };
+    for (const g of recent) {
+      if (g.weakPhase && phasePenalties[g.weakPhase] !== undefined) phasePenalties[g.weakPhase]++;
+    }
+
+    const tierBonus = { novice: 0, casual: 15, advanced: 30, master: 45 };
+    let combatRaw = 35;
+    if (recent.length) {
+      const pts = recent.reduce((sum, g) => sum + (g.result === 'win' ? 1 : g.result === 'draw' ? 0.5 : 0.15) * (55 + (tierBonus[g.aiStrength] || 0)), 0);
+      combatRaw = pts / recent.length;
+    }
+
+    const axes = [
+      { key: 'opening', label: '开局布局', score: clamp(32 + (coursesDone / Math.max(1, totalCourses)) * 56 - phasePenalties.opening * 5) },
+      { key: 'tactics', label: '中盘战术', score: clamp(28 + (drillsDone / Math.max(1, totalDrills)) * 62 - phasePenalties.middlegame * 5) },
+      { key: 'endgame', label: '残局收官', score: clamp(26 + (endgamesDone / Math.max(1, totalEndgames)) * 64 - phasePenalties.endgame * 5) },
+      { key: 'accuracy', label: '计算精准', score: clamp(avgAcc) },
+      { key: 'defense', label: '防守稳健', score: clamp(35 + mistakeMasteryRate * 35 + (avgAcc - 50) * 0.5) },
+      { key: 'combat', label: '实战战力', score: clamp(combatRaw) }
+    ];
+
+    const composite = axes.reduce((s, a) => s + a.score, 0) / axes.length;
+    const elo = Math.round(1050 + composite * 10.5);
+    const ranks = [
+      [1150, '新手入门'],
+      [1260, '业余 1 级'],
+      [1360, '业余 2 级'],
+      [1460, '业余 3 级'],
+      [1560, '业余 4 级'],
+      [1660, '业余 5 级'],
+      [1760, '业余 6 级'],
+      [1860, '业余 7 级'],
+      [1960, '业余初段'],
+      [9999, '业余二段+']
+    ];
+    const rank = ranks.find(([cap]) => elo < cap)?.[1] || '业余初段';
+    return { elo, rank, composite: Math.round(composite), axes };
+  }
+
   const api = {
     SPARRING_STRENGTHS,
+    TIME_CONTROLS,
     moveFacts,
     moveAssessment,
     evaluateMistakeAttempt,
@@ -395,7 +571,9 @@
     summarizeGameReview,
     shouldTriggerBlunderBrake,
     detectWeakPhase,
+    detectPositionMotifs,
     buildTrainingPlan,
+    computeSkillProfile,
     cleanEvaluation,
     createStudyEntry,
     validateStudyEntry,
