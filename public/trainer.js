@@ -17,6 +17,7 @@ class XiangqiTrainer extends XiangqiBoard {
     this.mode = 'engine';
     this.aiStrength = 'casual';
     this.handicap = 'none';
+    this.customHandicap = { w: [], b: [] };
     this.humanSide = 'w';
     this.ms = 1500;
     this.paused = false;
@@ -92,7 +93,12 @@ class XiangqiTrainer extends XiangqiBoard {
     this.glossaryCategory = 'all';
     this.glossaryQuery = '';
     this.glossaryDemoArrow = null;
+    this.leftTab = 'play';
+    this.reviewTab = 'explain';
+    this.focusMode = false;
+    this._lastModeSig = 'none';
     this.glossaryDemoTimer = null;
+    this.radarLevel = 0;
 
     this.loadCourseProgress();
     this.loadDrillProgress();
@@ -139,6 +145,7 @@ class XiangqiTrainer extends XiangqiBoard {
     $('mode').value = this.mode;
     if ($('ai-strength')) $('ai-strength').value = this.aiStrength;
     if ($('handicap')) $('handicap').value = this.handicap;
+    this.renderHandicapControls();
     this.updateStrengthHint();
     $('side').value = this.humanSide;
     $('think-time').value = String(this.ms);
@@ -149,6 +156,64 @@ class XiangqiTrainer extends XiangqiBoard {
     if ($('book-guide-arrow')) $('book-guide-arrow').checked = this.bookGuideArrow;
     if ($('demo-speed')) $('demo-speed').value = String(this.demoSpeed);
     this.renderSoundButton();
+  }
+
+  currentHandicapFen() {
+    if (typeof handicapFen !== 'function') return START_FEN;
+    return handicapFen(this.handicap, this.humanSide, this.customHandicap);
+  }
+
+  renderHandicapControls() {
+    const box = $('custom-handicap-box');
+    const summary = $('handicap-summary');
+    if (summary && typeof describeHandicap === 'function') {
+      summary.textContent = `开盘子力：${describeHandicap({
+        preset: this.handicap,
+        humanSide: this.humanSide,
+        redSlots: this.customHandicap?.w,
+        blackSlots: this.customHandicap?.b
+      })}`;
+    }
+    if (!box) return;
+    box.hidden = this.handicap !== 'custom';
+    if (this.handicap !== 'custom' || typeof HANDICAP_SLOTS === 'undefined') return;
+    const renderRow = (side, containerId) => {
+      const wrap = $(containerId);
+      if (!wrap) return;
+      wrap.replaceChildren();
+      const chosen = new Set(this.customHandicap?.[side] || []);
+      for (const slot of HANDICAP_SLOTS[side]) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `handicap-chip ${side === 'b' ? 'black' : ''} ${chosen.has(slot.id) ? 'active' : ''}`;
+        btn.textContent = slot.label;
+        btn.title = chosen.has(slot.id) ? `点击恢复${slot.label}` : `点击开盘让掉${slot.label}`;
+        btn.onclick = () => {
+          const cur = this.customHandicap[side] || [];
+          const otherSide = side === 'w' ? 'b' : 'w';
+          const adding = !cur.includes(slot.id);
+          if (adding && slot.id === 'p_5' && (this.customHandicap[otherSide] || []).includes('p_5')) {
+            this.toast('为防将帅照面，红「五路中兵」与黑「5路中卒」不能同时让掉，请至少保留一枚。');
+            return;
+          }
+          this.customHandicap[side] = adding ? [...cur, slot.id] : cur.filter(x => x !== slot.id);
+          this.renderHandicapControls();
+          if (!this.history.length && this.mode !== 'book') {
+            this.rootFen = this.currentHandicapFen();
+            this.parseFEN(this.rootFen);
+            this.evaluations = [];
+            this.currentEval = null;
+            this.cancelAnalysis();
+            this.render();
+            this.requestAnalysis();
+          }
+          this.persist();
+        };
+        wrap.appendChild(btn);
+      }
+    };
+    renderRow('w', 'handicap-red-chips');
+    renderRow('b', 'handicap-black-chips');
   }
 
   updateStrengthHint() {
@@ -311,6 +376,17 @@ class XiangqiTrainer extends XiangqiBoard {
     $('btn-retry').onclick = () => this.retryLastHuman();
     $('btn-flip').onclick = () => { this.flipped = !this.flipped; this.drawBoard(); this.renderBoard(); this.renderAnalysis(); this.persist(); };
     $('btn-pause').onclick = () => { this.paused = !this.paused; this.cancelAnalysis(); this.render(); this.requestAnalysis(); };
+    if ($('btn-focus-mode')) {
+      $('btn-focus-mode').onclick = () => this.toggleFocusMode();
+    }
+    if (document.querySelectorAll) {
+      for (const btn of document.querySelectorAll('[data-setup-tab]')) {
+        btn.onclick = () => this.setLeftTab(btn.dataset.setupTab);
+      }
+      for (const btn of document.querySelectorAll('[data-review-tab]')) {
+        btn.onclick = () => this.setReviewTab(btn.dataset.reviewTab);
+      }
+    }
     if ($('btn-sound')) {
       $('btn-sound').onclick = () => {
         this.soundEnabled = !this.soundEnabled;
@@ -342,6 +418,29 @@ class XiangqiTrainer extends XiangqiBoard {
     if ($('handicap')) {
       $('handicap').onchange = () => {
         this.handicap = $('handicap').value;
+        this.renderHandicapControls();
+        if (!this.history.length && this.mode !== 'book' && !this.activeDrillId && !this.activeEndgameId && !this.rushState && !this.guessState && !this.activeRepertoire && !this.arenaState) {
+          this.rootFen = this.currentHandicapFen();
+          this.parseFEN(this.rootFen);
+          this.evaluations = [];
+          this.currentEval = null;
+          this.cancelAnalysis();
+          this.render();
+          this.requestAnalysis();
+        }
+        this.persist();
+      };
+    }
+    if ($('btn-handicap-clear')) {
+      $('btn-handicap-clear').onclick = () => {
+        this.customHandicap = { w: [], b: [] };
+        this.renderHandicapControls();
+        if (!this.history.length && this.mode !== 'book') {
+          this.rootFen = this.currentHandicapFen();
+          this.parseFEN(this.rootFen);
+          this.render();
+          this.requestAnalysis();
+        }
         this.persist();
       };
     }
@@ -349,6 +448,13 @@ class XiangqiTrainer extends XiangqiBoard {
       this.humanSide = $('side').value;
       this.thinkStop = null;
       this.cancelAnalysis();
+      this.renderHandicapControls();
+      if (!this.history.length && this.mode !== 'book' && this.handicap !== 'none') {
+        this.rootFen = this.currentHandicapFen();
+        this.parseFEN(this.rootFen);
+        this.evaluations = [];
+        this.currentEval = null;
+      }
       this.render();
       this.considerCritical();
       this.requestAnalysis();
@@ -429,6 +535,17 @@ class XiangqiTrainer extends XiangqiBoard {
         this.renderDrillDialog();
       });
     }
+    if ($('btn-drill-radar')) {
+      $('btn-drill-radar').onclick = () => {
+        this.radarLevel = (this.radarLevel + 1) % 4;
+        this.renderMateRadar();
+        this.renderAnalysis();
+      };
+    }
+    if ($('btn-radar-l1')) $('btn-radar-l1').onclick = () => { this.radarLevel = 1; this.renderMateRadar(); this.renderAnalysis(); };
+    if ($('btn-radar-l2')) $('btn-radar-l2').onclick = () => { this.radarLevel = 2; this.renderMateRadar(); this.renderAnalysis(); };
+    if ($('btn-radar-l3')) $('btn-radar-l3').onclick = () => { this.radarLevel = 3; this.renderMateRadar(); this.renderAnalysis(); };
+    if ($('btn-radar-off')) $('btn-radar-off').onclick = () => { this.radarLevel = 0; this.renderMateRadar(); this.renderAnalysis(); };
     if ($('btn-drill-hint')) $('btn-drill-hint').onclick = () => { this.drillHintShown = !this.drillHintShown; this.renderDrillPanel(); };
     if ($('btn-drill-retry')) $('btn-drill-retry').onclick = () => { if (this.activeDrillId) this.startDrill(this.activeDrillId); };
     if ($('btn-drill-advance')) $('btn-drill-advance').onclick = () => this.startNextDrill(this.activeDrillId);
@@ -459,6 +576,7 @@ class XiangqiTrainer extends XiangqiBoard {
       $('btn-blunder-ref').onclick = () => {
         if (!this.blunderStop) return;
         this.referenceIndex = this.blunderStop.index;
+        this.setReviewTab('explain');
         this.renderCoach();
       };
     }
@@ -493,6 +611,7 @@ class XiangqiTrainer extends XiangqiBoard {
       if (this.thinkStop) this.thinkStop.engineHints = true;
       this.hintsVisible = true;
       $('show-hints').checked = true;
+      this.setReviewTab('engine');
       this.renderAnalysis();
       this.persist();
     };
@@ -547,6 +666,7 @@ class XiangqiTrainer extends XiangqiBoard {
     clearTimeout(this.glossaryDemoTimer);
     this.glossaryDemoTimer = null;
     this.glossaryDemoArrow = null;
+    this.radarLevel = 0;
     this.arenaState = null;
     if (this.exploreSession && !this.exploreSession.finishedAt) this.exploreSession.stopped = true;
     this.exploreSession = null;
@@ -599,10 +719,8 @@ class XiangqiTrainer extends XiangqiBoard {
 
     if (this.mode === 'book') {
       this.rootFen = this.book.fen;
-    } else if (this.mode === 'engine' && typeof handicapFen === 'function') {
-      this.rootFen = handicapFen(this.handicap, this.humanSide);
     } else {
-      this.rootFen = START_FEN;
+      this.rootFen = this.currentHandicapFen();
     }
 
     this.history = [];
@@ -689,9 +807,12 @@ class XiangqiTrainer extends XiangqiBoard {
     }
     if (cState?.status === 'complete') return cState.variation ? `变招“${cState.variation.title}”演练完成！可切回主线或继续实战。` : '本课演练已完成。查看课程要点后，点“从这里继续实战”继续练习。';
     if (this.mode !== 'book') {
-      if (this.mode === 'free') return '自由分析：你可以操作双方；每次落子后自动重新评估。';
+      const hDesc = this.handicap !== 'none' && typeof describeHandicap === 'function'
+        ? ` · ${describeHandicap({ preset: this.handicap, humanSide: this.humanSide, redSlots: this.customHandicap?.w, blackSlots: this.customHandicap?.b })}`
+        : '';
+      if (this.mode === 'free') return `自由分析${hDesc}：你可以操作双方；每次落子后自动重新评估。`;
       const label = typeof SPARRING_STRENGTHS !== 'undefined' ? SPARRING_STRENGTHS[this.aiStrength]?.label : '皮卡鱼陪练';
-      return `${label || '引擎陪练'} · 教练评分始终使用全力标准。`;
+      return `${label || '引擎陪练'}${hDesc} · 教练评分始终使用全力标准。`;
     }
     if (cState?.variation && cState.status === 'following') {
       return `变招跟练中 · ${cState.variation.title} · 第 ${this.cursor + 1} / ${cState.activeMoves.length} 手`;
@@ -754,6 +875,7 @@ class XiangqiTrainer extends XiangqiBoard {
       const move = this.play(uci);
       move.source = source;
       this.clearUserAnnotations?.();
+      this.radarLevel = 0;
       this.cancelAnalysis();
       this.history.push(move);
       this.cursor++;
@@ -829,6 +951,7 @@ class XiangqiTrainer extends XiangqiBoard {
   review(index) {
     if (index < 0 || index > this.history.length) return;
     this.clearUserAnnotations?.();
+    this.radarLevel = 0;
     this.stopDemo(Boolean(this.demoMode));
     this.stopBatchReview(false);
     this.exitPreview(false);
@@ -877,6 +1000,7 @@ class XiangqiTrainer extends XiangqiBoard {
     for (const k of Object.keys(this.moveNotes || {})) { if (Number(k) > index) delete this.moveNotes[k]; }
     this.flaggedSide = null;
     this.clearUserAnnotations?.();
+    this.radarLevel = 0;
     this.paused = false;
     this.render();
     this.considerCritical();
@@ -955,6 +1079,7 @@ class XiangqiTrainer extends XiangqiBoard {
       };
       this.renderEvaluation();
       this.renderAnalysis();
+      this.renderMateRadar?.();
     }
     if (!msg.done) return;
 
@@ -1531,6 +1656,7 @@ class XiangqiTrainer extends XiangqiBoard {
     if (!drill || typeof verifyDrillMove !== 'function') return;
     const playedUcis = this.history.map(m => m.uci);
     const result = verifyDrillMove(drill, playedUcis, uci);
+    this.radarLevel = 0;
     const move = this.play(uci);
     move.source = 'human';
     this.history.push(move);
@@ -1860,6 +1986,7 @@ class XiangqiTrainer extends XiangqiBoard {
       mode: this.mode,
       aiStrength: this.aiStrength,
       handicap: this.handicap,
+      customHandicap: this.customHandicap,
       humanSide: this.humanSide,
       result,
       accuracy: humanStats.accuracy,
@@ -2059,6 +2186,78 @@ class XiangqiTrainer extends XiangqiBoard {
     }
 
     container.append(sec1, sec2, sec3);
+  }
+
+  currentMateRadarContext() {
+    if (typeof analyzeMateRadar !== 'function' || this.gameOver || this.preview || this.demoMode || this.arenaState || this.rushState || this.guessState || this.activeRepertoire) {
+      return null;
+    }
+    // 1. Inside checkmate/tactic drill (when not yet solved)
+    if (this.activeDrillId && this.drillStatus !== 'solved') {
+      const drill = this.currentDrill();
+      if (!drill) return null;
+      const stepIdx = this.history.length;
+      const expected = drill.solution[stepIdx] || null;
+      const radar = analyzeMateRadar(this.toFEN(), 'w', expected);
+      return radar ? {
+        mode: 'drill',
+        title: drill.type === 'mate' ? `⚡ 杀招透视（${drill.movesToMate} 步杀）` : '⚡ 战术透视（先手得子）',
+        badge: this.radarLevel === 0 ? '点下方逐层透视' : `透视第 ${this.radarLevel} 层`,
+        radar,
+        hintMove: expected
+      } : null;
+    }
+    // 2. Live game / free analysis: Pikafish spots forced mate for the current mover!
+    if (this.currentEval?.type === 'mate' && Number.isFinite(this.currentEval.value)) {
+      const moverSign = this.turn === 'w' ? 1 : -1;
+      const moverMate = this.currentEval.value * moverSign;
+      const isHumanTurn = this.mode === 'free' || this.turn === this.humanSide;
+      if (isHumanTurn && moverMate > 0 && moverMate <= 6) {
+        const hintUci = this.currentEval.bestMove || this.currentEval.pv?.[0] || null;
+        const radar = analyzeMateRadar(this.toFEN(), this.turn, hintUci);
+        return radar ? {
+          mode: 'live',
+          title: `⚡ 发现杀招！你有 ${Math.abs(moverMate)} 步绝杀`,
+          badge: `${this.turn === 'w' ? '红方' : '黑方'}必杀`,
+          radar,
+          hintMove: hintUci
+        } : null;
+      }
+    }
+    return null;
+  }
+
+  renderMateRadar() {
+    const card = $('mate-radar-card');
+    const ctx = this.currentMateRadarContext();
+    this.drawMateRadarOverlay?.(ctx?.radar || null, ctx ? this.radarLevel : 0);
+    if (!card) return;
+    // In drill mode, show card once user clicks 🔭 杀招视觉透视 (or in live mode whenever forced mate is detected!)
+    const visible = Boolean(ctx && (ctx.mode === 'live' || this.radarLevel > 0));
+    card.hidden = !visible;
+    if (!visible) return;
+
+    if ($('mate-radar-title')) $('mate-radar-title').textContent = ctx.title;
+    if ($('mate-radar-badge')) $('mate-radar-badge').textContent = ctx.badge;
+    const list = $('mate-radar-signals');
+    if (list) {
+      list.replaceChildren();
+      const showSignals = this.radarLevel >= 1 ? ctx.radar.signals : ctx.radar.signals.slice(0, 2);
+      for (const s of showSignals) {
+        const li = document.createElement('li');
+        li.textContent = s;
+        list.appendChild(li);
+      }
+      if (this.radarLevel >= 2 && ctx.radar.keyPiece) {
+        const li = document.createElement('li');
+        li.textContent = `发动进攻子提示：留意绿色高亮圈出的「${ctx.radar.keyPiece.name}」，试试它能往哪一格将军或封口！`;
+        list.appendChild(li);
+      }
+    }
+    for (const [lvl, id] of [[1, 'btn-radar-l1'], [2, 'btn-radar-l2'], [3, 'btn-radar-l3']]) {
+      $(id)?.classList.toggle('active', this.radarLevel === lvl);
+    }
+    if ($('btn-radar-off')) $('btn-radar-off').hidden = this.radarLevel === 0;
   }
 
   renderBlunderCard() {
@@ -2390,11 +2589,109 @@ class XiangqiTrainer extends XiangqiBoard {
     this.renderEndgameSummary?.();
     this.renderEndgamePanel?.();
     this.renderBlunderCard?.();
+    this.renderMateRadar?.();
     this.renderClock?.();
     this.syncClockTimer?.();
     this.renderGrowthBadge?.();
     this.renderCourse();
     this.renderThinking();
+    this.renderWorkspaceTabs?.();
+  }
+
+  setLeftTab(tab) {
+    if (!['play', 'drill', 'book'].includes(tab)) return;
+    this.leftTab = tab;
+    this.renderWorkspaceTabs();
+  }
+
+  setReviewTab(tab) {
+    if (!['explain', 'mode', 'engine'].includes(tab)) return;
+    this.reviewTab = tab;
+    this.renderWorkspaceTabs();
+  }
+
+  toggleFocusMode(force = null) {
+    this.focusMode = typeof force === 'boolean' ? force : !this.focusMode;
+    this.renderWorkspaceTabs();
+  }
+
+  activeModeTabInfo() {
+    if (this.arenaState) return { key: 'arena', label: '🤖 测评台' };
+    if (this.physicalCameraActive) return { key: 'camera', label: '🎥 摄像头' };
+    if (this.rushState) return { key: 'rush', label: '⚡ 冲刺' };
+    if (this.guessState) return { key: 'guess', label: '🎯 猜大师' };
+    if (this.activeRepertoire) return { key: 'rep', label: '📚 武器库' };
+    if (this.activeEndgameId) return { key: 'endgame', label: '♟ 残局' };
+    if (this.activeDrillId) return { key: 'drill', label: '⚔ 杀法题' };
+    const cState = this.courseState();
+    if (cState) {
+      const vars = cState.course?.variations || [];
+      return {
+        key: `course:${this.courseId || ''}`,
+        label: vars.length ? `🔀 变招(${vars.length})` : '📖 开局课'
+      };
+    }
+    return null;
+  }
+
+  renderWorkspaceTabs() {
+    const appEl = document.querySelector?.('.app');
+    if (appEl) appEl.classList.toggle('focus-mode', Boolean(this.focusMode));
+    const focusBtn = $('btn-focus-mode');
+    if (focusBtn) {
+      focusBtn.setAttribute('aria-pressed', this.focusMode ? 'true' : 'false');
+      focusBtn.textContent = this.focusMode ? '✕ 退出专注' : '🎯 专注模式';
+    }
+
+    for (const key of ['play', 'drill', 'book']) {
+      const active = this.leftTab === key;
+      const btn = $(`tab-setup-${key}`);
+      const pane = $(`setup-pane-${key}`);
+      if (btn) {
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      }
+      if (pane) pane.hidden = !active;
+    }
+
+    const modeInfo = this.activeModeTabInfo();
+    const modeSig = this.demoMode
+      ? `demo:${this.demoMode}:${this.courseId || ''}:${this.courseVariationId || ''}`
+      : (modeInfo ? modeInfo.key : 'none');
+
+    if (modeSig !== this._lastModeSig) {
+      this._lastModeSig = modeSig;
+      if (this.demoMode) {
+        this.reviewTab = 'explain';
+      } else if (modeInfo) {
+        this.reviewTab = 'mode';
+      } else if (this.reviewTab === 'mode') {
+        this.reviewTab = 'explain';
+      }
+    }
+    if (!modeInfo && this.reviewTab === 'mode') this.reviewTab = 'explain';
+
+    const explainBtn = $('tab-review-explain');
+    if (explainBtn) explainBtn.textContent = this.demoMode ? '💡 为啥走这里' : '💡 招法解读';
+    const modeBtn = $('tab-review-mode');
+    if (modeBtn) {
+      modeBtn.hidden = !modeInfo;
+      if (modeInfo) modeBtn.textContent = modeInfo.label;
+    }
+
+    const coachPanel = $('coach-panel');
+    if (coachPanel) coachPanel.hidden = Boolean(this.demoMode);
+
+    for (const key of ['explain', 'mode', 'engine']) {
+      const active = this.reviewTab === key && (key !== 'mode' || Boolean(modeInfo));
+      const btn = $(`tab-review-${key}`);
+      const pane = $(`review-pane-${key}`);
+      if (btn) {
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      }
+      if (pane) pane.hidden = !active;
+    }
   }
 
   scoreText(e, side = 1) {
@@ -2449,6 +2746,10 @@ class XiangqiTrainer extends XiangqiBoard {
     if (this.glossaryDemoArrow) this.drawArrow(this.glossaryDemoArrow, true, 'preview');
     if (this.demoMode === 'book' && !this.preview && this.cursor < this.history.length && this.history[this.cursor]?.uci) {
       this.drawArrow(this.history[this.cursor].uci, true, 'preview');
+    }
+    const radarCtx = this.currentMateRadarContext?.();
+    if (radarCtx && this.radarLevel >= 3 && radarCtx.hintMove) {
+      this.drawArrow(radarCtx.hintMove, true, 'preview');
     }
 
     if (this.demoPlaying) {
@@ -2614,7 +2915,7 @@ class XiangqiTrainer extends XiangqiBoard {
       } catch {}
     }
 
-    if ($('coach-rationale') && typeof explainMoveRationale === 'function') {
+    if (!this.demoMode && $('coach-rationale') && typeof explainMoveRationale === 'function') {
       try {
         const cState = this.courseState();
         const lessonStep = cState?.activeSteps?.[i] || null;
@@ -3177,6 +3478,7 @@ class XiangqiTrainer extends XiangqiBoard {
     this.exitPreview(false);
     this.cancelAnalysis();
     this.clearSpecialModes(false);
+    this.reviewTab = 'explain';
     this.applySession({
       rootFen: entry.rootFen,
       moves: entry.moves.map(uci => ({ uci, source: 'record' })),
@@ -4254,7 +4556,7 @@ class XiangqiTrainer extends XiangqiBoard {
       paceMs: Number($('arena-pace')?.value) || 500,
       fromCurrent: Boolean($('arena-from-current')?.checked)
     };
-    const baseFen = cfg.fromCurrent ? this.toFEN() : START_FEN;
+    const baseFen = cfg.fromCurrent ? this.toFEN() : this.currentHandicapFen();
     const saved = this.practiceReturn || this.sessionData();
     this.clearSpecialModes(false);
     this.practiceReturn = saved;
@@ -4798,6 +5100,7 @@ class XiangqiTrainer extends XiangqiBoard {
       mode: this.mode,
       aiStrength: this.aiStrength,
       handicap: this.handicap,
+      customHandicap: this.customHandicap,
       humanSide: this.humanSide,
       ms: this.ms,
       book: this.book,
@@ -4892,7 +5195,13 @@ class XiangqiTrainer extends XiangqiBoard {
     this.lastData = null;
     this.mode = ['engine', 'book', 'free'].includes(data.mode) ? data.mode : 'engine';
     this.aiStrength = ['novice', 'casual', 'advanced', 'master'].includes(data.aiStrength) ? data.aiStrength : 'casual';
-    this.handicap = ['none', 'knight', 'two_knights', 'rook'].includes(data.handicap) ? data.handicap : 'none';
+    this.handicap = typeof HANDICAP_PRESETS !== 'undefined' && HANDICAP_PRESETS[data.handicap] ? data.handicap : 'none';
+    const validW = new Set((typeof HANDICAP_SLOTS !== 'undefined' ? HANDICAP_SLOTS.w : []).map(s => s.id));
+    const validB = new Set((typeof HANDICAP_SLOTS !== 'undefined' ? HANDICAP_SLOTS.b : []).map(s => s.id));
+    this.customHandicap = {
+      w: Array.isArray(data.customHandicap?.w) ? data.customHandicap.w.filter(id => validW.has(id)) : [],
+      b: Array.isArray(data.customHandicap?.b) ? data.customHandicap.b.filter(id => validB.has(id)) : []
+    };
     this.humanSide = data.humanSide === 'b' ? 'b' : 'w';
     this.ms = [500, 1500, 3000].includes(data.ms) ? data.ms : 1500;
     this.paused = Boolean(data.paused);

@@ -4,9 +4,9 @@ const { XiangqiRules } = require('../public/rules');
 const { TACTICAL_DRILLS, verifyDrillMove } = require('../public/drills');
 
 test('all checkmate and middlegame tactical drills have valid FENs, forced replies, and clear outcomes', () => {
-  assert(TACTICAL_DRILLS.length >= 36);
-  assert(TACTICAL_DRILLS.filter(d => d.type === 'mate').length >= 20);
-  assert(TACTICAL_DRILLS.filter(d => d.type === 'tactic').length >= 16);
+  assert(TACTICAL_DRILLS.length >= 60);
+  assert(TACTICAL_DRILLS.filter(d => d.type === 'mate').length >= 34);
+  assert(TACTICAL_DRILLS.filter(d => d.type === 'tactic').length >= 26);
 
   for (const drill of TACTICAL_DRILLS) {
     const game = new XiangqiRules(drill.fen);

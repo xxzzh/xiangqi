@@ -582,21 +582,121 @@ function validateCustomPosition(boardOrFen, turn = 'w') {
   return { ok: true, fen: game.toFEN(), warning };
 }
 const HANDICAP_PRESETS = {
-  none: { id: 'none', label: '标准对弈 · 无让子', description: '完整子力对弈。' },
+  none: { id: 'none', label: '标准对弈 · 双方全子', description: '完整子力对弈。' },
+  ai_pawns: { id: 'ai_pawns', label: 'AI 让三七兵 · 轻度让子', description: 'AI 少 3 路和 7 路两枚兵/卒，微调难度。' },
   knight: { id: 'knight', label: 'AI 让左马 · 攻防练手', description: 'AI 少一匹马，适合练习出子与进攻配合。' },
   two_knights: { id: 'two_knights', label: 'AI 让双马 · 新手破局', description: 'AI 少双马，专注建立攻势与收官杀法。' },
-  rook: { id: 'rook', label: 'AI 让一车 · 专项练习', description: 'AI 少一辆车，重点练习大优局面的稳健转化。' }
+  rook: { id: 'rook', label: 'AI 让一车 · 优势转化', description: 'AI 少一辆车，重点练习大优局面的稳健转化。' },
+  human_knight: { id: 'human_knight', label: '我让左马 · 挑战 AI', description: '我方少一匹马，锤炼逆境防守与反击计算。' },
+  human_rook: { id: 'human_rook', label: '我让一车 · 极限挑战', description: '我方少一辆车，高强度锻炼子力效率。' },
+  both_pawns: { id: 'both_pawns', label: '双方互让四兵（留中兵）', description: '双方各让边兵与三七兵、保留中兵防照面，开局立刻通畅对攻。' },
+  both_two_rooks: { id: 'both_two_rooks', label: '双方互让双车 · 马炮实战', description: '双方均无大车，专注马炮兵中残局精巧配合。' },
+  both_two_knights: { id: 'both_two_knights', label: '双方互让双马 · 车炮对攻', description: '双方均无马，演练车炮远程攻杀与牵制。' },
+  both_two_cannons: { id: 'both_two_cannons', label: '双方互让双炮 · 车马协同', description: '双方均无炮，强化车马冷兵器近身联攻。' },
+  custom: { id: 'custom', label: '自定义单方 / 双方让子…', description: '自由勾选红方或黑方开盘让掉任意非将帅棋子（含兵/卒）。' }
 };
-function handicapFen(preset, humanSide = 'w') {
-  if (!preset || preset === 'none' || !HANDICAP_PRESETS[preset]) return START_FEN;
+
+const HANDICAP_SLOTS = {
+  w: [
+    { id: 'r_left', label: '九路车', pos: [9, 0] },
+    { id: 'n_left', label: '八路马', pos: [9, 1] },
+    { id: 'c_left', label: '八路炮', pos: [7, 1] },
+    { id: 'b_left', label: '七路相', pos: [9, 2] },
+    { id: 'a_left', label: '六路仕', pos: [9, 3] },
+    { id: 'a_right', label: '四路仕', pos: [9, 5] },
+    { id: 'b_right', label: '三路相', pos: [9, 6] },
+    { id: 'c_right', label: '二路炮', pos: [7, 7] },
+    { id: 'n_right', label: '二路马', pos: [9, 7] },
+    { id: 'r_right', label: '一路车', pos: [9, 8] },
+    { id: 'p_9', label: '九路兵', pos: [6, 0] },
+    { id: 'p_7', label: '七路兵', pos: [6, 2] },
+    { id: 'p_5', label: '五路中兵', pos: [6, 4] },
+    { id: 'p_3', label: '三路兵', pos: [6, 6] },
+    { id: 'p_1', label: '一路兵', pos: [6, 8] }
+  ],
+  b: [
+    { id: 'r_left', label: '1路车', pos: [0, 0] },
+    { id: 'n_left', label: '2路马', pos: [0, 1] },
+    { id: 'c_left', label: '2路炮', pos: [2, 1] },
+    { id: 'b_left', label: '3路象', pos: [0, 2] },
+    { id: 'a_left', label: '4路士', pos: [0, 3] },
+    { id: 'a_right', label: '6路士', pos: [0, 5] },
+    { id: 'b_right', label: '7路象', pos: [0, 6] },
+    { id: 'c_right', label: '8路炮', pos: [2, 7] },
+    { id: 'n_right', label: '8路马', pos: [0, 7] },
+    { id: 'r_right', label: '9路车', pos: [0, 8] },
+    { id: 'p_1', label: '1路卒', pos: [3, 0] },
+    { id: 'p_3', label: '3路卒', pos: [3, 2] },
+    { id: 'p_5', label: '5路中卒', pos: [3, 4] },
+    { id: 'p_7', label: '7路卒', pos: [3, 6] },
+    { id: 'p_9', label: '9路卒', pos: [3, 8] }
+  ]
+};
+
+function slotsForPreset(preset, humanSide = 'w') {
+  const aiSide = humanSide === 'w' ? 'b' : 'w';
+  const mySide = humanSide === 'b' ? 'b' : 'w';
+  const out = { w: [], b: [] };
+  if (preset === 'ai_pawns') out[aiSide] = ['p_3', 'p_7'];
+  else if (preset === 'knight') out[aiSide] = ['n_left'];
+  else if (preset === 'two_knights') out[aiSide] = ['n_left', 'n_right'];
+  else if (preset === 'rook') out[aiSide] = ['r_left'];
+  else if (preset === 'human_knight') out[mySide] = ['n_left'];
+  else if (preset === 'human_rook') out[mySide] = ['r_left'];
+  else if (preset === 'both_pawns') { out.w = ['p_9', 'p_7', 'p_3', 'p_1']; out.b = ['p_1', 'p_3', 'p_7', 'p_9']; }
+  else if (preset === 'both_two_rooks') { out.w = ['r_left', 'r_right']; out.b = ['r_left', 'r_right']; }
+  else if (preset === 'both_two_knights') { out.w = ['n_left', 'n_right']; out.b = ['n_left', 'n_right']; }
+  else if (preset === 'both_two_cannons') { out.w = ['c_left', 'c_right']; out.b = ['c_left', 'c_right']; }
+  return out;
+}
+
+function buildHandicapFen({ redSlots = [], blackSlots = [], firstTurn = 'w' } = {}) {
   const game = new XiangqiRules(START_FEN);
-  const aiRow = humanSide === 'w' ? 0 : 9;
-  if (preset === 'knight') game.board[aiRow][1] = null;
-  else if (preset === 'two_knights') { game.board[aiRow][1] = null; game.board[aiRow][7] = null; }
-  else if (preset === 'rook') game.board[aiRow][0] = null;
+  const safeRed = [...(redSlots || [])];
+  let safeBlack = [...(blackSlots || [])];
+  // Guard against flying generals: never remove both center pawns simultaneously.
+  if (safeRed.includes('p_5') && safeBlack.includes('p_5')) {
+    safeBlack = safeBlack.filter(id => id !== 'p_5');
+  }
+  const removeFor = (side, ids) => {
+    const validMap = new Map(HANDICAP_SLOTS[side].map(s => [s.id, s.pos]));
+    for (const id of ids) {
+      const pos = validMap.get(id);
+      if (pos) game.board[pos[0]][pos[1]] = null;
+    }
+  };
+  removeFor('w', safeRed);
+  removeFor('b', safeBlack);
+  game.turn = firstTurn === 'b' ? 'b' : 'w';
   return game.toFEN();
 }
-const api={XiangqiRules,START_FEN,PIECE_CHARS,isRed,coordinates,toUCI,positionKey,parseRecord,redScore,boardToFEN,validateCustomPosition,HANDICAP_PRESETS,handicapFen};
+
+function describeHandicap({ preset = 'none', humanSide = 'w', redSlots = [], blackSlots = [] } = {}) {
+  const active = preset === 'custom'
+    ? { w: redSlots || [], b: blackSlots || [] }
+    : slotsForPreset(preset, humanSide);
+  const labelOf = (side, ids) => {
+    const map = new Map(HANDICAP_SLOTS[side].map(s => [s.id, s.label]));
+    return (ids || []).map(id => map.get(id)).filter(Boolean);
+  };
+  const rList = labelOf('w', active.w);
+  const bList = labelOf('b', active.b);
+  if (!rList.length && !bList.length) return '标准全子开盘';
+  const parts = [];
+  if (rList.length) parts.push(`红让${rList.join('+')}`);
+  if (bList.length) parts.push(`黑让${bList.join('+')}`);
+  return parts.join(' · ');
+}
+
+function handicapFen(preset, humanSide = 'w', custom = null) {
+  if (!preset || preset === 'none' || !HANDICAP_PRESETS[preset]) return START_FEN;
+  if (preset === 'custom') {
+    return buildHandicapFen({ redSlots: custom?.w || [], blackSlots: custom?.b || [] });
+  }
+  const slots = slotsForPreset(preset, humanSide);
+  return buildHandicapFen({ redSlots: slots.w, blackSlots: slots.b });
+}
+const api={XiangqiRules,START_FEN,PIECE_CHARS,isRed,coordinates,toUCI,positionKey,parseRecord,redScore,boardToFEN,validateCustomPosition,HANDICAP_PRESETS,HANDICAP_SLOTS,slotsForPreset,buildHandicapFen,describeHandicap,handicapFen};
 if(typeof module!=="undefined" && module.exports) module.exports=api;
 else Object.assign(root,api);
 })(globalThis);

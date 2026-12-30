@@ -763,11 +763,119 @@
     };
   }
 
+  // ===== Mate Radar & 3-Step Visual Kill Scanner =====
+  function analyzeMateRadar(fen, killerSide = null, hintMoveUci = null) {
+    const g = new XiangqiRules(fen);
+    const side = killerSide || g.turn;
+    const killerRed = side === 'w';
+    const oppKingChar = killerRed ? 'k' : 'K';
+    const myKingChar = killerRed ? 'K' : 'k';
+    let oppKing = null, myKing = null;
+    for (let r = 0; r < 10; r++) {
+      for (let c = 0; c < 9; c++) {
+        if (g.board[r][c] === oppKingChar) oppKing = [r, c];
+        if (g.board[r][c] === myKingChar) myKing = [r, c];
+      }
+    }
+    if (!oppKing) return null;
+
+    const [kr, kc] = oppKing;
+    const minRow = killerRed ? 0 : 7;
+    const maxRow = killerRed ? 2 : 9;
+    const sealedSquares = [];
+    const blockedSquares = [];
+    const escapeSquares = [];
+
+    for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      const nr = kr + dr, nc = kc + dc;
+      if (nr < minRow || nr > maxRow || nc < 3 || nc > 5) continue;
+      const occupant = g.board[nr][nc];
+      if (occupant && isRed(occupant) !== killerRed) {
+        blockedSquares.push([nr, nc]);
+        continue;
+      }
+      // Test whether enemy king moving to [nr, nc] is safe or sealed by killer's pieces / flying general
+      const probe = new XiangqiRules(fen);
+      probe.board[kr][kc] = null;
+      probe.board[nr][nc] = oppKingChar;
+      probe.turn = killerRed ? 'b' : 'w';
+      if (probe.isKingExposed(oppKingChar)) sealedSquares.push([nr, nc]);
+      else escapeSquares.push([nr, nc]);
+    }
+
+    // Count legal checking moves for killerSide
+    const checkGame = new XiangqiRules(fen);
+    checkGame.turn = side;
+    const checkingMoves = [];
+    for (const uci of checkGame.legalMoves()) {
+      const after = new XiangqiRules(checkGame.toFEN());
+      after.play(uci);
+      if (after.isKingExposed(oppKingChar)) checkingMoves.push(uci);
+    }
+
+    const signals = [];
+    if (escapeSquares.length === 0) {
+      signals.push('敌将四周逃生格已被完全封死或堵满，只要找到一步有效将军（或不被吃/垫）就能绝杀！');
+    } else if (escapeSquares.length === 1) {
+      signals.push('敌将周围只剩 1 个逃生缺口（棋盘橙色虚线圈），封住该缺口或同时将军即可形成绝杀。');
+    } else {
+      signals.push(`敌将目前有 ${escapeSquares.length} 个逃生缺口，通常需要先一步“逼宫将军”压缩活动空间，再第二步收网。`);
+    }
+
+    // Flying general / White-face potential
+    if (myKing && Math.abs(myKing[1] - kc) <= 1) {
+      let openFile = true;
+      const rA = Math.min(myKing[0], kr), rB = Math.max(myKing[0], kr);
+      for (let r = rA + 1; r < rB; r++) {
+        if (g.board[r][myKing[1]]) { openFile = false; break; }
+      }
+      if (openFile) signals.push('白脸将条件就绪：己方老帅/老将正无遮挡封锁一条纵线，可借帅力助攻！');
+    }
+
+    // Cannon on enemy king file or back rank
+    let hasCenterCannon = false, hasBackRankThreat = false, hasNearHorse = false;
+    for (let r = 0; r < 10; r++) {
+      for (let c = 0; c < 9; c++) {
+        const p = g.board[r][c];
+        if (!p || isRed(p) !== killerRed) continue;
+        const t = p.toUpperCase();
+        if (t === 'C' && (c === kc || r === kr)) hasCenterCannon = true;
+        if ((t === 'R' || t === 'C') && (r === (killerRed ? 0 : 9) || r === (killerRed ? 1 : 8))) hasBackRankThreat = true;
+        if (t === 'N' && Math.abs(r - kr) <= 4 && Math.abs(c - kc) <= 3) hasNearHorse = true;
+      }
+    }
+    if (hasCenterCannon) signals.push('炮线牵制信号：己方炮已瞄准敌将所在直线/底线，留意“铁门栓、闷宫、重炮或马后炮”。');
+    if (hasNearHorse) signals.push('快马攻宫信号：己方马已逼近九宫，优先查“卧槽、挂角、双将”（马将无法垫子！）。');
+    if (hasBackRankThreat && !hasCenterCannon) signals.push('底线/二线高压：大子已切入敌阵腹地，留意“双车错、侧面虎或弃车引离”。');
+    if (checkingMoves.length) signals.push(`当前共有 ${checkingMoves.length} 步可直接“将军”的着法，先从这几步将军里找杀招！`);
+
+    let keyPiece = null;
+    const focusUci = hintMoveUci || checkingMoves[0] || null;
+    if (focusUci && /^[a-i][0-9][a-i][0-9]$/.test(focusUci)) {
+      const [fr, fc] = coordinates(focusUci);
+      const p = g.board[fr][fc];
+      if (p) keyPiece = { row: fr, col: fc, piece: p, name: RATIONALE_NAME[p] || rules.PIECE_CHARS[p] };
+    }
+
+    return {
+      killerSide: side,
+      enemyKing: oppKing,
+      sealedSquares,
+      blockedSquares,
+      escapeSquares,
+      checkingCount: checkingMoves.length,
+      signals: signals.slice(0, 4),
+      keyPiece,
+      hintMove: hintMoveUci || null
+    };
+  }
+
   const api = {
     SPARRING_STRENGTHS,
     TIME_CONTROLS,
     moveFacts,
     explainMoveRationale,
+    analyzeMateRadar,
     moveAssessment,
     evaluateMistakeAttempt,
     pickSparringMove,

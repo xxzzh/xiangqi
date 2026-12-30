@@ -26,15 +26,22 @@
       <button id="btn-masters" class="pill-button" type="button" title="经典名局库 · 猜大师下一手训练">🎯 猜大师</button>
       <button id="btn-editor" class="pill-button" type="button" title="自由摆棋、导入残局拆棋或存为自定义习题">🧩 自由摆棋</button>
       <button id="btn-growth" class="pill-button growth-pill" type="button" title="查看今日涨棋计划、六维雷达与段位评估">📈 今日计划 <b id="growth-badge">0/3</b></button>
+      <button id="btn-focus-mode" class="pill-button focus-pill" type="button" aria-pressed="false" title="隐藏左侧设置栏，专注看居中棋盘与右侧解读">🎯 专注模式</button>
       <button id="btn-sound" class="pill-button" type="button" aria-pressed="true" title="开关走棋音效">🔊 音效开</button>
-      <span class="local-badge">v1.6.2 · 本地训练</span>
+      <span class="local-badge">v1.7.0 · 本地训练</span>
       <span id="engine-status" role="status">正在连接皮卡鱼…</span>
     </div>
   </header>
 
   <main class="workspace">
     <aside class="setup-column">
-      <section class="panel">
+      <nav class="panel-tabs setup-tabs" role="tablist" aria-label="左侧训练菜单">
+        <button id="tab-setup-play" class="tab-btn active" type="button" role="tab" aria-selected="true" data-setup-tab="play">⚔ 对弈</button>
+        <button id="tab-setup-drill" class="tab-btn" type="button" role="tab" aria-selected="false" data-setup-tab="drill">🧩 专项</button>
+        <button id="tab-setup-book" class="tab-btn" type="button" role="tab" aria-selected="false" data-setup-tab="book">📖 打谱</button>
+      </nav>
+
+      <section id="setup-pane-play" class="panel setup-pane">
         <div class="eyebrow">01 / AI 陪练设置</div>
         <h2>今天，怎么练？</h2>
         <label for="mode">练习方式</label>
@@ -53,26 +60,51 @@
         </select>
         <p id="strength-hint" class="micro">惩罚明显漏着，有来有回；教练评分始终保持全力标准。</p>
 
-        <label for="handicap">让子陪练（新局生效）</label>
+        <label for="handicap">让子开盘（单方 / 双方让子）</label>
         <select id="handicap">
-          <option value="none" selected>标准对弈 · 无让子</option>
+          <option value="none" selected>标准对弈 · 双方全子</option>
+          <option value="ai_pawns">AI 让三七兵 · 轻度让子</option>
           <option value="knight">AI 让左马 · 攻防练手</option>
           <option value="two_knights">AI 让双马 · 新手破局</option>
           <option value="rook">AI 让一车 · 优势转化</option>
+          <option value="human_knight">我让左马 · 挑战 AI</option>
+          <option value="human_rook">我让一车 · 极限挑战</option>
+          <option value="both_pawns">双方互让四兵（留中兵）</option>
+          <option value="both_two_rooks">双方互让双车 · 马炮实战</option>
+          <option value="both_two_knights">双方互让双马 · 车炮对攻</option>
+          <option value="both_two_cannons">双方互让双炮 · 车马协同</option>
+          <option value="custom">自定义单方 / 双方让子（含兵卒）…</option>
         </select>
+        <div id="custom-handicap-box" class="custom-handicap-box" hidden>
+          <div class="handicap-group">
+            <span class="handicap-group-title red-text">红方开盘让掉：</span>
+            <div id="handicap-red-chips" class="handicap-chips"></div>
+          </div>
+          <div class="handicap-group">
+            <span class="handicap-group-title">黑方开盘让掉：</span>
+            <div id="handicap-black-chips" class="handicap-chips"></div>
+          </div>
+          <button id="btn-handicap-clear" class="text-button small-link" type="button">清空自定义让子</button>
+        </div>
+        <p id="handicap-summary" class="micro">开盘子力：标准全子开盘</p>
 
-        <label for="side">我执哪方</label>
-        <select id="side">
-          <option value="w">红方 · 先行</option>
-          <option value="b">黑方 · 后行</option>
-        </select>
-
-        <label for="think-time">分析计算时间</label>
-        <select id="think-time">
-          <option value="500">快速 · 0.5 秒</option>
-          <option value="1500" selected>标准 · 1.5 秒</option>
-          <option value="3000">深入 · 3 秒</option>
-        </select>
+        <div class="field-row-2">
+          <div>
+            <label for="side">我执哪方</label>
+            <select id="side">
+              <option value="w">红方 · 先行</option>
+              <option value="b">黑方 · 后行</option>
+            </select>
+          </div>
+          <div>
+            <label for="think-time">计算时间</label>
+            <select id="think-time">
+              <option value="500">快 · 0.5秒</option>
+              <option value="1500" selected>中 · 1.5秒</option>
+              <option value="3000">深 · 3秒</option>
+            </select>
+          </div>
+        </div>
 
         <label for="time-control">对局棋钟（新局生效）</label>
         <select id="time-control">
@@ -88,24 +120,23 @@
         <label class="switch-label critical-setting">
           <input id="blunder-brake" type="checkbox" checked> 大失误即时刹车（教练模式）
         </label>
-        <p class="micro">走出大漏着或送杀时，AI 先暂停提醒你退回重算，当场改对涨棋更快。</p>
         <button id="btn-new" class="button primary full">开始新局 <span>↗</span></button>
       </section>
 
-      <section class="panel">
+      <section id="setup-pane-drill" class="panel setup-pane" hidden>
         <div class="eyebrow">02 / 战术与残局专项</div>
         <div class="section-title compact-title">
           <h2>杀法 · 中盘 · 残局</h2>
-          <span id="drill-progress-pill" class="pill">0 / 36</span>
+          <span id="drill-progress-pill" class="pill">0 / 60</span>
         </div>
-        <p class="subtle">20 组经典杀法 + 16 组中盘抽捉牵闪战术 + 10 局皮卡鱼陪练必胜残局。</p>
+        <p class="subtle">34 组经典杀法 + 26 组中盘抽捉牵闪战术 + 10 局皮卡鱼陪练必胜残局。</p>
         <button id="btn-drill-next" class="button primary full">⚔ 练下一道杀法/战术 <span>↗</span></button>
         <button id="btn-rush" class="button full secondary-action">⚡ 3分钟战术冲刺（最高 <span id="rush-best-text">0</span> 分）</button>
-        <button id="btn-drill-list" class="button full secondary-action">查看全部 36 道题库</button>
+        <button id="btn-drill-list" class="button full secondary-action">查看全部 60 道题库</button>
         <button id="btn-endgame-list" class="button full secondary-action">♟ 实用残局陪练（<span id="endgame-progress-text">0 / 10</span>）</button>
       </section>
 
-      <section class="panel">
+      <section id="setup-pane-book" class="panel setup-pane" hidden>
         <div class="eyebrow">03 / 棋谱打谱与开局课</div>
         <h2>先看自动演示，再动手跟练</h2>
         <label for="book-select">选择课程 / 棋谱</label>
@@ -118,7 +149,7 @@
           <input id="book-guide-arrow" type="checkbox" checked> 动手跟谱时显示原谱箭头提示
         </label>
         <button id="btn-import" class="text-button">＋ 导入棋谱（支持 .xqf / 多变着 PGN）</button>
-        <p class="micro">内置 8 大实战布局与 17 条常见变招分支。先点“自动演示打谱”，再在右侧切换对比不同变招的应对。</p>
+        <p class="micro">内置 18 套经典古谱与主流布局（含《梅花谱》《橘中秘》《反梅花谱》《适情雅趣》《弃马十三招》等）与 37 条常见变招分支。</p>
       </section>
 
       <div class="learning-note">
@@ -133,26 +164,6 @@
         <div class="banner-actions">
           <button id="btn-next-mistake" class="text-button" hidden>下一道错题 ↗</button>
           <button id="btn-return-session" class="text-button">回到原局 ↗</button>
-        </div>
-      </div>
-
-      <div id="demo-banner" class="demo-banner" hidden>
-        <div class="demo-banner-main">
-          <strong id="demo-label">正在自动演示打谱</strong>
-          <span id="demo-step-note" class="micro">每 1 秒自动走出红黑双方下一步（按空格可暂停/继续）</span>
-          <div id="demo-rationale" class="rationale-box" hidden></div>
-        </div>
-        <div class="demo-controls">
-          <button id="btn-demo-toggle" class="button primary small-btn" type="button">⏸ 暂停</button>
-          <select id="demo-speed" class="speed-select" aria-label="演示速度">
-            <option value="600">较快 · 0.6秒</option>
-            <option value="1000" selected>标准 · 1秒</option>
-            <option value="2000">慢速 · 2秒</option>
-            <option value="2500">新手慢速 · 2.5秒</option>
-            <option value="3000">精读 · 3秒</option>
-          </select>
-          <button id="btn-demo-restart" class="button small-btn" type="button">↺ 重播</button>
-          <button id="btn-demo-practice" class="button small-btn" type="button">✍ 我来动手练</button>
         </div>
       </div>
 
@@ -219,6 +230,21 @@
     </section>
 
     <aside class="review-column">
+      <section id="mate-radar-card" class="mate-radar-card" aria-labelledby="mate-radar-title" hidden>
+        <div class="section-title">
+          <h2 id="mate-radar-title">⚡ 杀招雷达：发现绝杀机会！</h2>
+          <span id="mate-radar-badge" class="pill">不剧透引导</span>
+        </div>
+        <p id="mate-radar-sub" class="micro">3 秒扫盘口诀：① 看敌将逃生缺口 → ② 查我方将军着法 → ③ 查借帅 / 中炮 / 卧槽。</p>
+        <ul id="mate-radar-signals" class="mate-radar-signals"></ul>
+        <div class="radar-step-buttons">
+          <button id="btn-radar-l1" class="button small-btn" type="button">① 透视逃生格</button>
+          <button id="btn-radar-l2" class="button small-btn" type="button">② 标出发动子</button>
+          <button id="btn-radar-l3" class="button small-btn" type="button">③ 揭示第一步</button>
+          <button id="btn-radar-off" class="text-button small-link" type="button" hidden>隐藏透视</button>
+        </div>
+      </section>
+
       <section id="blunder-card" class="blunder-card" aria-labelledby="blunder-title" hidden>
         <div class="section-title">
           <h2 id="blunder-title">🛑 教练刹车：发现大失误</h2>
@@ -247,170 +273,202 @@
         </div>
       </section>
 
-      <section id="arena-panel" class="panel arena-panel" hidden>
-        <div class="eyebrow">🤖 本地 AI 自动对弈台</div>
-        <div class="section-title">
-          <h2 id="arena-title">AI 内部测评中</h2>
-          <span id="arena-progress" class="pill">第 1 / 3 局</span>
-        </div>
-        <p id="arena-scoreboard" class="micro">红胜 0 · 黑胜 0 · 和棋 0</p>
-        <p id="arena-status-text" class="drill-feedback"></p>
-        <div class="coach-actions">
-          <button id="btn-arena-toggle" class="text-button" type="button">⏸ 暂停对弈</button>
-          <button id="btn-arena-takeover" class="text-button" type="button">✋ 暂停由我接管</button>
-          <button id="btn-arena-stop" class="text-button" type="button">结束测评</button>
-        </div>
-      </section>
+      <section class="panel review-hub" aria-label="招法解读与分析">
+        <nav class="panel-tabs review-tabs" role="tablist" aria-label="右侧分析标签">
+          <button id="tab-review-explain" class="tab-btn active" type="button" role="tab" aria-selected="true" data-review-tab="explain">💡 招法解读</button>
+          <button id="tab-review-mode" class="tab-btn" type="button" role="tab" aria-selected="false" data-review-tab="mode" hidden>🔀 变招/训练</button>
+          <button id="tab-review-engine" class="tab-btn" type="button" role="tab" aria-selected="false" data-review-tab="engine">🔍 引擎候选</button>
+        </nav>
 
-      <section id="camera-coach-panel" class="panel camera-panel" hidden>
-        <div class="eyebrow">🎥 实体木棋盘摄像头陪练</div>
-        <p id="camera-coach-msg" class="drill-feedback"></p>
-        <div class="coach-actions">
-          <button id="btn-cam-detect-quick" class="text-button" type="button">🔍 识别我刚走的这步</button>
-          <button id="btn-cam-ai-placed" class="button primary small-btn" type="button" hidden>✅ 已替 AI 摆好，更新基准</button>
-          <button id="btn-cam-stop-quick" class="text-button" type="button">关闭摄像头</button>
-        </div>
-      </section>
-
-      <section id="rush-panel" class="panel rush-panel" hidden>
-        <div class="eyebrow">⚡ 3 分钟极限战术冲刺</div>
-        <div class="rush-hud">
-          <strong id="rush-timer" class="rush-timer">03:00</strong>
-          <span id="rush-hearts" class="rush-hearts">♥♥♥</span>
-        </div>
-        <p id="rush-score-line" class="micro">得分 0 · 连击 0 · 历史最高 0</p>
-        <p id="rush-feedback" class="drill-feedback"></p>
-        <div class="coach-actions">
-          <button id="btn-rush-retry" class="text-button" type="button">再来一局冲刺 ↺</button>
-          <button id="btn-rush-exit" class="text-button" type="button">退出冲刺</button>
-        </div>
-      </section>
-
-      <section id="guess-panel" class="panel guess-panel" hidden>
-        <div class="eyebrow">🎯 猜大师下一手</div>
-        <div class="section-title">
-          <h2 id="guess-title"></h2>
-          <span id="guess-progress" class="pill">0 / 8</span>
-        </div>
-        <p id="guess-score-line" class="micro">综合得分 0 · 完美命中 0</p>
-        <p id="guess-feedback" class="drill-feedback"></p>
-        <p id="guess-master-note" class="course-demo" hidden></p>
-        <div class="coach-actions">
-          <button id="btn-guess-reveal" class="text-button" type="button">看大师原招</button>
-          <button id="btn-guess-next" class="text-button" type="button">换一局名局 ↗</button>
-          <button id="btn-guess-exit" class="text-button" type="button">退出猜招</button>
-        </div>
-      </section>
-
-      <section id="repertoire-panel" class="panel repertoire-panel" hidden>
-        <div class="eyebrow">📚 武器库记忆抽考（SM-2）</div>
-        <div class="section-title">
-          <h2 id="rep-title"></h2>
-          <span id="rep-progress" class="pill">0 / 8</span>
-        </div>
-        <p id="rep-feedback" class="drill-feedback"></p>
-        <div class="coach-actions">
-          <button id="btn-rep-hint" class="text-button" type="button">提示本步箭头</button>
-          <button id="btn-rep-next" class="text-button" type="button">下一条到期 ↗</button>
-          <button id="btn-rep-exit" class="text-button" type="button">退出抽考</button>
-        </div>
-      </section>
-
-      <section id="endgame-panel" class="panel endgame-panel" hidden>
-        <div class="eyebrow">实用残局陪练</div>
-        <div class="section-title">
-          <h2 id="endgame-title"></h2>
-          <span id="endgame-badge" class="pill"></span>
-        </div>
-        <p id="endgame-goal" class="course-goal"></p>
-        <p id="endgame-status" class="drill-feedback"></p>
-        <p id="endgame-tip-box" class="course-demo" hidden></p>
-        <div class="coach-actions">
-          <button id="btn-endgame-tip" class="text-button" type="button">看残局要领</button>
-          <button id="btn-endgame-retry" class="text-button" type="button">重练本残局 ↶</button>
-          <button id="btn-endgame-next" class="text-button" type="button">下一局残局 ↗</button>
-        </div>
-      </section>
-
-      <section id="drill-panel" class="panel drill-panel" hidden>
-        <div class="eyebrow">杀法专项</div>
-        <div class="section-title">
-          <h2 id="drill-title"></h2>
-          <span id="drill-badge" class="pill"></span>
-        </div>
-        <p id="drill-goal" class="course-goal"></p>
-        <p id="drill-feedback" class="drill-feedback"></p>
-        <p id="drill-hint-box" class="course-demo" hidden></p>
-        <div class="coach-actions">
-          <button id="btn-drill-hint" class="text-button">看思路提示</button>
-          <button id="btn-drill-retry" class="text-button">重做本题 ↶</button>
-          <button id="btn-drill-advance" class="text-button">下一题 ↗</button>
-        </div>
-      </section>
-
-      <section id="course-panel" class="panel course-panel" hidden>
-        <div class="eyebrow">开局讲解与变招</div>
-        <div class="section-title">
-          <h2 id="course-title"></h2>
-          <span id="course-progress" class="pill"></span>
-        </div>
-        <div id="course-branch-bar" class="branch-bar" hidden>
-          <div class="branch-bar-head">
-            <strong id="course-branch-title"></strong>
-            <button id="btn-branch-mainline" class="text-button" type="button">↩ 切回主线</button>
+        <div id="review-pane-explain" class="review-pane">
+          <div id="demo-banner" class="demo-banner" aria-label="自动演示与招法解读" hidden>
+            <div class="demo-banner-main">
+              <strong id="demo-label">正在自动演示打谱</strong>
+              <span id="demo-step-note" class="micro">每 1 秒自动走出红黑双方下一步（按空格可暂停/继续）</span>
+              <div id="demo-rationale" class="rationale-box" hidden></div>
+            </div>
+            <div class="demo-controls">
+              <button id="btn-demo-toggle" class="button primary small-btn" type="button">⏸ 暂停</button>
+              <select id="demo-speed" class="speed-select" aria-label="演示速度">
+                <option value="600">较快 · 0.6秒</option>
+                <option value="1000" selected>标准 · 1秒</option>
+                <option value="2000">慢速 · 2秒</option>
+                <option value="2500">新手慢速 · 2.5秒</option>
+                <option value="3000">精读 · 3秒</option>
+              </select>
+              <button id="btn-demo-restart" class="button small-btn" type="button">↺ 重播</button>
+              <button id="btn-demo-practice" class="button small-btn" type="button">✍ 我来动手练</button>
+            </div>
           </div>
-          <p id="course-branch-compare" class="branch-detail"></p>
-          <p id="course-branch-impact" class="branch-detail"></p>
-          <p id="course-branch-counter" class="branch-detail"></p>
-        </div>
-        <p id="course-goal" class="course-goal"></p>
-        <h3 id="course-next"></h3>
-        <p id="course-why" class="course-why"></p>
-        <p id="course-caution" class="micro"></p>
-        <p id="course-demo" class="course-demo" hidden></p>
-        <div class="inline-actions">
-          <button id="btn-course-demo" class="text-button">看本步示范</button>
-          <button id="btn-add-course-repertoire" class="text-button" type="button">★ 加入个人武器库</button>
-        </div>
-        <button id="btn-course-rewind" class="button full" hidden>回到课程主线</button>
-        <button id="btn-course-finish" class="button primary full" hidden>从这里继续实战</button>
-        <div id="course-variations-section" class="variations-section" hidden>
-          <div class="variations-title">🔀 本谱常见变招与应对</div>
-          <div id="course-variations-list" class="variations-list"></div>
-        </div>
-      </section>
 
-      <section class="panel coach-panel">
-        <div class="eyebrow">04 / 看懂变化</div>
-        <div class="section-title">
-          <h2>这一手，带来了什么</h2>
-          <span id="move-grade" class="move-grade" hidden></span>
+          <div id="coach-panel" class="coach-panel">
+            <div class="section-title">
+              <h2>这一手，带来了什么</h2>
+              <span id="move-grade" class="move-grade" hidden></span>
+            </div>
+            <p id="mistake-verdict" class="mistake-verdict" hidden></p>
+            <div id="move-motifs" class="move-motifs" hidden></div>
+            <p id="coach-text" aria-live="polite">先独立选择一手。落子后，这里会对比走棋前后的局势变化。</p>
+            <div id="coach-rationale" class="rationale-box" hidden></div>
+            <ul id="move-facts" class="move-facts"></ul>
+            <div id="coach-reference" class="coach-reference" hidden></div>
+            <div id="move-note-wrap" class="move-note-wrap" hidden>
+              <label for="move-note-input" class="micro">本步复盘笔记（导出 PGN 自动保留）</label>
+              <textarea id="move-note-input" rows="2" placeholder="记下你对这一手的思考、陷阱或计划…"></textarea>
+            </div>
+            <div class="coach-actions">
+              <button id="btn-coach-reference" class="text-button" disabled>对照当时推荐</button>
+              <button id="btn-preview-reference" class="text-button" hidden>在棋盘推演 ↗</button>
+              <button id="btn-save-mistake" class="text-button" disabled>收藏这一步 ＋</button>
+              <button id="btn-retry" class="text-button" disabled>回到刚才那步再试 ↶</button>
+            </div>
+          </div>
         </div>
-        <p id="mistake-verdict" class="mistake-verdict" hidden></p>
-        <div id="move-motifs" class="move-motifs" hidden></div>
-        <p id="coach-text" aria-live="polite">先独立选择一手。落子后，这里会对比走棋前后的局势变化。</p>
-        <div id="coach-rationale" class="rationale-box" hidden></div>
-        <ul id="move-facts" class="move-facts"></ul>
-        <div id="coach-reference" class="coach-reference" hidden></div>
-        <div id="move-note-wrap" class="move-note-wrap" hidden>
-          <label for="move-note-input" class="micro">本步复盘笔记（导出 PGN 自动保留）</label>
-          <textarea id="move-note-input" rows="2" placeholder="记下你对这一手的思考、陷阱或计划…"></textarea>
-        </div>
-        <div class="coach-actions">
-          <button id="btn-coach-reference" class="text-button" disabled>对照当时推荐</button>
-          <button id="btn-preview-reference" class="text-button" hidden>在棋盘推演 ↗</button>
-          <button id="btn-save-mistake" class="text-button" disabled>收藏这一步 ＋</button>
-          <button id="btn-retry" class="text-button" disabled>回到刚才那步再试 ↶</button>
-        </div>
-      </section>
 
-      <section class="panel">
-        <div class="section-title">
-          <h2>候选走法</h2>
-          <label class="switch-label"><input id="show-hints" type="checkbox"> 显示提示</label>
+        <div id="review-pane-mode" class="review-pane" hidden>
+          <section id="arena-panel" class="mode-card arena-panel" hidden>
+            <div class="eyebrow">🤖 本地 AI 自动对弈台</div>
+            <div class="section-title">
+              <h2 id="arena-title">AI 内部测评中</h2>
+              <span id="arena-progress" class="pill">第 1 / 3 局</span>
+            </div>
+            <p id="arena-scoreboard" class="micro">红胜 0 · 黑胜 0 · 和棋 0</p>
+            <p id="arena-status-text" class="drill-feedback"></p>
+            <div class="coach-actions">
+              <button id="btn-arena-toggle" class="text-button" type="button">⏸ 暂停对弈</button>
+              <button id="btn-arena-takeover" class="text-button" type="button">✋ 暂停由我接管</button>
+              <button id="btn-arena-stop" class="text-button" type="button">结束测评</button>
+            </div>
+          </section>
+
+          <section id="camera-coach-panel" class="mode-card camera-panel" hidden>
+            <div class="eyebrow">🎥 实体木棋盘摄像头陪练</div>
+            <p id="camera-coach-msg" class="drill-feedback"></p>
+            <div class="coach-actions">
+              <button id="btn-cam-detect-quick" class="text-button" type="button">🔍 识别我刚走的这步</button>
+              <button id="btn-cam-ai-placed" class="button primary small-btn" type="button" hidden>✅ 已替 AI 摆好，更新基准</button>
+              <button id="btn-cam-stop-quick" class="text-button" type="button">关闭摄像头</button>
+            </div>
+          </section>
+
+          <section id="rush-panel" class="mode-card rush-panel" hidden>
+            <div class="eyebrow">⚡ 3 分钟极限战术冲刺</div>
+            <div class="rush-hud">
+              <strong id="rush-timer" class="rush-timer">03:00</strong>
+              <span id="rush-hearts" class="rush-hearts">♥♥♥</span>
+            </div>
+            <p id="rush-score-line" class="micro">得分 0 · 连击 0 · 历史最高 0</p>
+            <p id="rush-feedback" class="drill-feedback"></p>
+            <div class="coach-actions">
+              <button id="btn-rush-retry" class="text-button" type="button">再来一局冲刺 ↺</button>
+              <button id="btn-rush-exit" class="text-button" type="button">退出冲刺</button>
+            </div>
+          </section>
+
+          <section id="guess-panel" class="mode-card guess-panel" hidden>
+            <div class="eyebrow">🎯 猜大师下一手</div>
+            <div class="section-title">
+              <h2 id="guess-title"></h2>
+              <span id="guess-progress" class="pill">0 / 8</span>
+            </div>
+            <p id="guess-score-line" class="micro">综合得分 0 · 完美命中 0</p>
+            <p id="guess-feedback" class="drill-feedback"></p>
+            <p id="guess-master-note" class="course-demo" hidden></p>
+            <div class="coach-actions">
+              <button id="btn-guess-reveal" class="text-button" type="button">看大师原招</button>
+              <button id="btn-guess-next" class="text-button" type="button">换一局名局 ↗</button>
+              <button id="btn-guess-exit" class="text-button" type="button">退出猜招</button>
+            </div>
+          </section>
+
+          <section id="repertoire-panel" class="mode-card repertoire-panel" hidden>
+            <div class="eyebrow">📚 武器库记忆抽考（SM-2）</div>
+            <div class="section-title">
+              <h2 id="rep-title"></h2>
+              <span id="rep-progress" class="pill">0 / 8</span>
+            </div>
+            <p id="rep-feedback" class="drill-feedback"></p>
+            <div class="coach-actions">
+              <button id="btn-rep-hint" class="text-button" type="button">提示本步箭头</button>
+              <button id="btn-rep-next" class="text-button" type="button">下一条到期 ↗</button>
+              <button id="btn-rep-exit" class="text-button" type="button">退出抽考</button>
+            </div>
+          </section>
+
+          <section id="endgame-panel" class="mode-card endgame-panel" hidden>
+            <div class="eyebrow">实用残局陪练</div>
+            <div class="section-title">
+              <h2 id="endgame-title"></h2>
+              <span id="endgame-badge" class="pill"></span>
+            </div>
+            <p id="endgame-goal" class="course-goal"></p>
+            <p id="endgame-status" class="drill-feedback"></p>
+            <p id="endgame-tip-box" class="course-demo" hidden></p>
+            <div class="coach-actions">
+              <button id="btn-endgame-tip" class="text-button" type="button">看残局要领</button>
+              <button id="btn-endgame-retry" class="text-button" type="button">重练本残局 ↶</button>
+              <button id="btn-endgame-next" class="text-button" type="button">下一局残局 ↗</button>
+            </div>
+          </section>
+
+          <section id="drill-panel" class="mode-card drill-panel" hidden>
+            <div class="eyebrow">杀法专项</div>
+            <div class="section-title">
+              <h2 id="drill-title"></h2>
+              <span id="drill-badge" class="pill"></span>
+            </div>
+            <p id="drill-goal" class="course-goal"></p>
+            <p id="drill-feedback" class="drill-feedback"></p>
+            <p id="drill-hint-box" class="course-demo" hidden></p>
+            <div class="coach-actions">
+              <button id="btn-drill-radar" class="text-button" type="button">🔭 杀招视觉透视</button>
+              <button id="btn-drill-hint" class="text-button">看思路提示</button>
+              <button id="btn-drill-retry" class="text-button">重做本题 ↶</button>
+              <button id="btn-drill-advance" class="text-button">下一题 ↗</button>
+            </div>
+          </section>
+
+          <section id="course-panel" class="mode-card course-panel" hidden>
+            <div class="eyebrow">开局讲解与变招</div>
+            <div class="section-title">
+              <h2 id="course-title"></h2>
+              <span id="course-progress" class="pill"></span>
+            </div>
+            <div id="course-branch-bar" class="branch-bar" hidden>
+              <div class="branch-bar-head">
+                <strong id="course-branch-title"></strong>
+                <button id="btn-branch-mainline" class="text-button" type="button">↩ 切回主线</button>
+              </div>
+              <p id="course-branch-compare" class="branch-detail"></p>
+              <p id="course-branch-impact" class="branch-detail"></p>
+              <p id="course-branch-counter" class="branch-detail"></p>
+            </div>
+            <p id="course-goal" class="course-goal"></p>
+            <h3 id="course-next"></h3>
+            <p id="course-why" class="course-why"></p>
+            <p id="course-caution" class="micro"></p>
+            <p id="course-demo" class="course-demo" hidden></p>
+            <div class="inline-actions">
+              <button id="btn-course-demo" class="text-button">看本步示范</button>
+              <button id="btn-add-course-repertoire" class="text-button" type="button">★ 加入个人武器库</button>
+            </div>
+            <button id="btn-course-rewind" class="button full" hidden>回到课程主线</button>
+            <button id="btn-course-finish" class="button primary full" hidden>从这里继续实战</button>
+            <div id="course-variations-section" class="variations-section" hidden>
+              <div class="variations-title">🔀 本谱常见变招与应对</div>
+              <div id="course-variations-list" class="variations-list"></div>
+            </div>
+          </section>
         </div>
-        <div id="analysis-lines">
-          <p class="subtle">提示已收起。评分仍会更新，先试着找出你的计划。</p>
+
+        <div id="review-pane-engine" class="review-pane" hidden>
+          <div class="section-title compact-title">
+            <h2>候选走法（皮卡鱼 Top 3）</h2>
+            <label class="switch-label"><input id="show-hints" type="checkbox"> 显示提示</label>
+          </div>
+          <div id="analysis-lines">
+            <p class="subtle">提示已收起。勾选上方“显示提示”即可查看皮卡鱼推荐招法与后续变化。</p>
+          </div>
         </div>
       </section>
 
@@ -445,14 +503,15 @@
         <button id="btn-continue" class="button full" hidden>从这个局面继续下</button>
       </section>
 
-      <section class="panel mistake-panel">
-        <div class="section-title">
-          <h2>我的错题本</h2>
-          <span id="mistake-count" class="pill">0</span>
+      <section class="panel mistake-panel mistake-bar">
+        <div class="mistake-bar-info">
+          <div class="mistake-bar-head">
+            <h2>📒 我的错题本</h2>
+            <span id="mistake-count" class="pill">0</span>
+          </div>
+          <p id="mistake-summary" class="micro">评分明显下降或漏杀/送杀的着法会自动收录。</p>
         </div>
-        <p id="mistake-summary" class="subtle">评分明显下降或漏杀/送杀的着法会自动收录，也可手动收藏任意一步。</p>
-        <button id="btn-mistakes" class="button full">打开错题本</button>
-        <p class="micro">错题与进度同步保存到本地文件与浏览器，换端口也不丢失。</p>
+        <button id="btn-mistakes" class="button small-btn mistake-open-btn" type="button">打开错题本 ↗</button>
       </section>
     </aside>
   </main>
@@ -498,7 +557,7 @@
   </form>
   <p class="subtle">涵盖基础杀法、进阶连杀与中盘抽捉牵闪得子战术，原局进度会自动暂存。</p>
   <div id="drill-filters" class="filter-tabs" role="tablist">
-    <button type="button" class="filter-tab active" data-filter="all">全部 (36)</button>
+    <button type="button" class="filter-tab active" data-filter="all">全部 (60)</button>
     <button type="button" class="filter-tab" data-filter="基础杀法">基础杀法</button>
     <button type="button" class="filter-tab" data-filter="进阶杀法">进阶杀法</button>
     <button type="button" class="filter-tab" data-filter="中盘得子">中盘得子</button>
@@ -740,7 +799,7 @@
       </div>
     </div>
     <label class="switch-label critical-setting">
-      <input id="arena-from-current" type="checkbox"> 从当前局面继续自动对弈（不勾选则从标准开局开打）
+      <input id="arena-from-current" type="checkbox"> 从当前局面继续自动对弈（不勾选则按左侧让子开盘设置开打）
     </label>
     <button id="btn-arena-start" class="button primary full" type="button">▶ 启动本地 AI 自动对弈台</button>
     <div id="arena-history" class="mistake-list compact-list"></div>

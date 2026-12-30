@@ -2,7 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const {XiangqiRules,START_FEN,parseRecord,redScore,validateCustomPosition,handicapFen}=require('../public/rules');
+const {XiangqiRules,START_FEN,parseRecord,redScore,validateCustomPosition,handicapFen,buildHandicapFen,describeHandicap}=require('../public/rules');
 
 test('initial position has 44 legal moves and 1920 legal two-ply sequences',()=>{
   const g=new XiangqiRules();assert.equal(g.legalMoves().length,44);
@@ -47,6 +47,22 @@ test('variant Chinese piece characters and handicap FEN presets work cleanly',()
   assert.equal(twoKnightsBlack.board[9][1],null);assert.equal(twoKnightsBlack.board[9][7],null);assert.equal(twoKnightsBlack.board[0][1],'n');
   const rookRed=new XiangqiRules(handicapFen('rook','w'));
   assert.equal(rookRed.board[0][0],null);
+
+  // Single-side human handicap & both-sides handicap & custom handicap
+  const humanKnight=new XiangqiRules(handicapFen('human_knight','w'));
+  assert.equal(humanKnight.board[9][1],null);assert.equal(humanKnight.board[0][1],'n');
+  const bothRooks=new XiangqiRules(handicapFen('both_two_rooks','w'));
+  assert.equal(bothRooks.board[9][0],null);assert.equal(bothRooks.board[9][8],null);
+  assert.equal(bothRooks.board[0][0],null);assert.equal(bothRooks.board[0][8],null);
+  const customBoth=new XiangqiRules(buildHandicapFen({redSlots:['c_right','p_5'],blackSlots:['r_left','n_right','p_3','p_5']}));
+  assert.equal(customBoth.board[7][7],null);assert.equal(customBoth.board[6][4],null);
+  assert.equal(customBoth.board[0][0],null);assert.equal(customBoth.board[0][7],null);assert.equal(customBoth.board[3][2],null);
+  // Flying general guard keeps Black center pawn when both p_5 are requested
+  assert.equal(customBoth.board[3][4],'p');
+  assert.equal(validateCustomPosition(customBoth.toFEN()).ok,true);
+  const bothPawns=new XiangqiRules(handicapFen('both_pawns','w'));
+  assert.equal(bothPawns.board[6][0],null);assert.equal(bothPawns.board[6][4],'P');assert.equal(bothPawns.board[3][4],'p');
+  assert.match(describeHandicap({preset:'custom',redSlots:['c_right','p_7'],blackSlots:['r_left']}),/红让二路炮\+七路兵 · 黑让1路车/);
 });
 test('validateCustomPosition enforces strict Xiangqi board legality and parseRecord preserves comments',()=>{
   assert.equal(validateCustomPosition(START_FEN).ok,true);

@@ -187,6 +187,10 @@ class XiangqiBoard extends XiangqiRules {
     this.piecesGroup = this.createSVG('g', { id: 'pieces' });
     svg.appendChild(this.piecesGroup);
 
+    // Mate radar X-ray overlay layer
+    this.radarGroup = this.createSVG('g', { id: 'mate-radar-layer', 'pointer-events': 'none' });
+    svg.appendChild(this.radarGroup);
+
     // User right-click marks & custom study arrows layer
     this.userMarkGroup = this.createSVG('g', { id: 'user-annotations', 'pointer-events': 'none' });
     svg.appendChild(this.userMarkGroup);
@@ -373,6 +377,60 @@ class XiangqiBoard extends XiangqiRules {
       class: variant === 'preview' ? 'preview-arrow' : isBest ? 'best-arrow' : 'temp-arrow',
       opacity: 1
     }));
+  }
+
+  drawMateRadarOverlay(radar, level = 0) {
+    if (!this.radarGroup) return;
+    this.radarGroup.replaceChildren();
+    if (!radar || level <= 0) return;
+
+    // Level >= 1: Highlight sealed & open escape squares around enemy king
+    for (const [r, c] of radar.sealedSquares || []) {
+      const cx = this.viewX(c), cy = this.viewY(r);
+      this.radarGroup.appendChild(this.createSVG('circle', {
+        cx, cy, r: 14,
+        fill: 'rgba(192, 57, 43, 0.16)',
+        stroke: '#c0392b',
+        'stroke-width': 2,
+        'stroke-dasharray': '4 3'
+      }));
+      const t = this.createSVG('text', {
+        x: cx, y: cy + 4, 'text-anchor': 'middle', 'font-size': '11', 'font-weight': '700', fill: '#a93226'
+      });
+      t.textContent = '封';
+      this.radarGroup.appendChild(t);
+    }
+    for (const [r, c] of radar.escapeSquares || []) {
+      const cx = this.viewX(c), cy = this.viewY(r);
+      this.radarGroup.appendChild(this.createSVG('circle', {
+        cx, cy, r: 16,
+        fill: 'rgba(217, 140, 26, 0.22)',
+        stroke: '#d48a1f',
+        'stroke-width': 2.5,
+        'stroke-dasharray': '5 3'
+      }));
+      const t = this.createSVG('text', {
+        x: cx, y: cy + 4, 'text-anchor': 'middle', 'font-size': '10', 'font-weight': '700', fill: '#8c5308'
+      });
+      t.textContent = '缺口';
+      this.radarGroup.appendChild(t);
+    }
+
+    // Level >= 2: Highlight ONLY the key attacking piece (without giving away its destination!)
+    if (level >= 2 && radar.keyPiece) {
+      const cx = this.viewX(radar.keyPiece.col), cy = this.viewY(radar.keyPiece.row);
+      this.radarGroup.appendChild(this.createSVG('circle', {
+        cx, cy, r: PIECE_R + 6,
+        fill: 'rgba(49, 95, 81, 0.15)',
+        stroke: '#1f8a65',
+        'stroke-width': 3.5
+      }));
+      const tag = this.createSVG('text', {
+        x: cx, y: cy - PIECE_R - 8, 'text-anchor': 'middle', 'font-size': '11', 'font-weight': '700', fill: '#196f51'
+      });
+      tag.textContent = '发动子';
+      this.radarGroup.appendChild(tag);
+    }
   }
 
   toggleUserMark(r, c, color = 'teal') {

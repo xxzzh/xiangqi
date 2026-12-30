@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {XiangqiRules,START_FEN}=require('../public/rules');
-const {moveFacts,explainMoveRationale,moveAssessment,evaluateMistakeAttempt,pickSparringMove,summarizeGameReview,shouldTriggerBlunderBrake,detectWeakPhase,detectPositionMotifs,buildTrainingPlan,computeSkillProfile,createStudyEntry,validateStudyEntry,addStudyEntry}=require('../public/study');
+const {moveFacts,explainMoveRationale,analyzeMateRadar,moveAssessment,evaluateMistakeAttempt,pickSparringMove,summarizeGameReview,shouldTriggerBlunderBrake,detectWeakPhase,detectPositionMotifs,buildTrainingPlan,computeSkillProfile,createStudyEntry,validateStudyEntry,addStudyEntry}=require('../public/study');
 
 test('move explanations identify a real capture and a legal recapture without claiming a free gain',()=>{
   const facts=moveFacts(START_FEN,'b2b9').join('');
@@ -132,4 +132,14 @@ test('explainMoveRationale explains why to play, why not to greedily capture, an
   assert.equal(capRat.hasSkippedCapture,false);
   assert.match(capRat.why,/吃掉/);
   assert.match(capRat.whyNotCapture,/缺少保护|吃掉/);
+});
+test('analyzeMateRadar identifies sealed squares, escape gaps, kill signals and key attacker piece',()=>{
+  // White-face mate position: Red king seals e9, Red pawn protects d8, rook i8d8 is mate in 1
+  const radar=analyzeMateRadar('3k5/2P5R/9/p8/9/9/9/9/9/4K4 w - - 0 1','w','i8d8');
+  assert.deepEqual(radar.enemyKing,[0,3]);
+  assert(radar.sealedSquares.some(([r,c])=>r===0&&c===4)); // e9 sealed by flying general
+  assert(radar.sealedSquares.some(([r,c])=>r===1&&c===3)); // d8 sealed by Red rook/pawn
+  assert.equal(radar.escapeSquares.length,0);
+  assert.equal(radar.keyPiece.piece,'R');
+  assert(radar.signals.some(s=>s.includes('白脸将')));
 });

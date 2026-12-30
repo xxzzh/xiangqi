@@ -153,7 +153,7 @@ function sanitizeStudyData(payload) {
         playedAt: Number.isFinite(rec.playedAt) ? rec.playedAt : Date.now(),
         mode: ['engine', 'book', 'free'].includes(rec.mode) ? rec.mode : 'engine',
         aiStrength: ['novice', 'casual', 'advanced', 'master'].includes(rec.aiStrength) ? rec.aiStrength : 'casual',
-        handicap: ['none', 'knight', 'two_knights', 'rook'].includes(rec.handicap) ? rec.handicap : 'none',
+        handicap: ['none', 'ai_pawns', 'knight', 'two_knights', 'rook', 'human_knight', 'human_rook', 'both_pawns', 'both_two_rooks', 'both_two_knights', 'both_two_cannons', 'custom'].includes(rec.handicap) ? rec.handicap : 'none',
         humanSide: rec.humanSide === 'b' ? 'b' : 'w',
         result: ['win', 'loss', 'draw'].includes(rec.result) ? rec.result : 'draw',
         accuracy: Number.isFinite(rec.accuracy) && rec.accuracy >= 0 && rec.accuracy <= 100 ? Math.round(rec.accuracy) : null,

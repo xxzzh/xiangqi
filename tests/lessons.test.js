@@ -5,7 +5,7 @@ const {OPENING_COURSES,courseBranch,coursePosition}=require('../public/lessons')
 const {criticalPosition,decisionKey}=require('../public/critical');
 
 test('all opening courses contain twelve legal, explained moves, checkpoints, and variations',()=>{
-  assert(OPENING_COURSES.length>=8);
+  assert(OPENING_COURSES.length>=18);
   for(const course of OPENING_COURSES){
     const g=new XiangqiRules(course.fen);assert.equal(course.steps.length,12);
     for(const s of course.steps){assert(s.title&&s.why&&s.avoid);g.play(s.move);}
